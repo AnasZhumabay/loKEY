@@ -5,11 +5,11 @@ The server sees only who → whom, when and size; `ciphertext` is never parsed.
 from datetime import timedelta
 
 from fastapi import APIRouter, Query, Response
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.core.config import get_settings
-from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailed
+from app.core.errors import Conflict, Forbidden, NotFound, RateLimited, ValidationFailed
 from app.core.ratelimit import limiter
 from app.deps import DB, CurrentAuth
 from app.models import ChatMessage, User
@@ -48,11 +48,34 @@ async def find_user(user_id: str, auth: CurrentAuth, db: DB):
     return chat_user(u)
 
 
+async def check_mailbox_room(db, sender_id: str, recipient_id: str, id: str, size: int, now) -> None:
+    """Refuse a message that would overfill the recipient's mailbox (AUDIT_03 B-05).
+
+    Two caps over live (unexpired, un-acked) rows: the whole mailbox, and what one sender may have
+    waiting there, so a single sender can't crowd everybody else out. A repeat of an already stored
+    message (idempotent retry) is always fine. Concurrent sends can overshoot by a few messages.
+    """
+    s = get_settings()
+    dup = (await db.execute(select(ChatMessage.seq).where(
+        ChatMessage.sender_id == sender_id, ChatMessage.recipient_id == recipient_id, ChatMessage.id == id
+    ))).first()
+    if dup is not None:
+        return
+    live = (ChatMessage.recipient_id == recipient_id, ChatMessage.expires_at > now)
+    count_bytes = (func.count(), func.coalesce(func.sum(func.length(ChatMessage.ciphertext)), 0))
+    total_n, total_b = (await db.execute(select(*count_bytes).where(*live))).one()
+    own_n, own_b = (await db.execute(select(*count_bytes).where(*live, ChatMessage.sender_id == sender_id))).one()
+    if (total_n + 1 > s.chat_mailbox_max_messages or total_b + size > s.chat_mailbox_max_bytes
+            or own_n + 1 > s.chat_sender_max_messages or own_b + size > s.chat_sender_max_bytes):
+        raise RateLimited(3600, "Почтовый ящик получателя переполнен, попробуйте позже")
+
+
 async def enqueue(db, *, id: str, sender_id: str, recipient_id: str, version: int, ciphertext: bytes,
                   sent_at, expires_at) -> None:
     """Insert one mailbox row; a repeat of (sender, recipient, id) is silently ignored (idempotent send)."""
     s = get_settings()
     now = utcnow()
+    await check_mailbox_room(db, sender_id, recipient_id, id, len(ciphertext), now)
     max_exp = now + timedelta(days=s.chat_ttl_days)
     exp = min(expires_at, max_exp) if expires_at else max_exp
     await db.execute(insert(ChatMessage).values(
@@ -84,10 +107,23 @@ async def send(env: ChatEnvelopeDTO, auth: CurrentAuth, db: DB):
 
 @router.get("/messages", response_model=list[ChatEnvelopeDTO])
 async def fetch(auth: CurrentAuth, db: DB, limit: int = Query(100, ge=1, le=500)):
-    """Oldest first; nothing is deleted until ack."""
-    rows = await db.execute(select(ChatMessage).where(ChatMessage.recipient_id == auth.user.id,
-                                                      ChatMessage.expires_at > utcnow())
-                            .order_by(ChatMessage.seq).limit(limit))
+    """Oldest first; nothing is deleted until ack.
+
+    The reply is also capped by bytes (`chat_fetch_max_bytes`, at least one message), so 500 large
+    messages can't be loaded into memory at once; the app just fetches again after acking (B-05).
+    """
+    mine = (ChatMessage.recipient_id == auth.user.id, ChatMessage.expires_at > utcnow())
+    sizes = (await db.execute(select(ChatMessage.seq, func.length(ChatMessage.ciphertext)).where(*mine)
+                              .order_by(ChatMessage.seq).limit(limit))).all()
+    cap, taken, seqs = get_settings().chat_fetch_max_bytes, 0, []
+    for seq, size in sizes:
+        if seqs and taken + size > cap:
+            break
+        seqs.append(seq)
+        taken += size
+    if not seqs:
+        return []
+    rows = await db.execute(select(ChatMessage).where(*mine, ChatMessage.seq.in_(seqs)).order_by(ChatMessage.seq))
     return [ChatEnvelopeDTO(id=m.id, sender_id=m.sender_id, recipient_id=m.recipient_id, version=m.version,
                             ciphertext=m.ciphertext, sent_at=m.sent_at, expires_at=m.expires_at)
             for m in rows.scalars()]

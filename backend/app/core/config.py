@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     # Chat
     chat_max_ciphertext_bytes: int = 8_000_000  # ~5 MB attachment + overhead (Docs/CHAT.md)
     chat_ttl_days: int = 30
+    # Undelivered messages waiting in one mailbox: whole mailbox, and from a single sender.
+    chat_mailbox_max_messages: int = 2000
+    chat_mailbox_max_bytes: int = 400_000_000
+    chat_sender_max_messages: int = 500
+    chat_sender_max_bytes: int = 100_000_000
+    chat_fetch_max_bytes: int = 32_000_000  # one GET /chat/messages reply
 
     # Background cleanup (trash, orphans, expired chat/sessions); 0 = disabled (e.g. run `python -m app.jobs` by cron)
     cleanup_interval_seconds: int = 3600
