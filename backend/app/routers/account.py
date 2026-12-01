@@ -43,7 +43,7 @@ async def update_account(body: BackupEmailRequest, auth: CurrentAuth, db: DB):
     return AccountDTO.model_validate(auth.user)
 
 
-async def _require_code(user: User, code: str | None) -> None:
+async def _require_code(db, auth, request, user: User, code: str | None) -> None:
     """The caller must prove they hold the authenticator: a valid, not yet used TOTP code.
 
     Wrong code = 400 (not 401/403): the app treats 401/403 on an authenticated call as a dead session.
@@ -57,6 +57,8 @@ async def _require_code(user: User, code: str | None) -> None:
     step = mfa.totp_step(secret, code, user.mfa_last_step) if secret else None
     if step is None:
         mfa.record_failure(user.id)
+        audit.record_request(db, auth, request, "mfaCodeFailed")
+        await db.commit()
         raise ValidationFailed("Неверный код подтверждения")
     mfa.clear_failures(user.id)
     user.mfa_last_step = step
@@ -91,7 +93,7 @@ async def set_mfa(body: MFARequest, auth: CurrentAuth, request: Request, db: DB)
 
     was_enabled = user.mfa_enabled
     if was_enabled and not legacy:
-        await _require_code(user, body.code)
+        await _require_code(db, auth, request, user, body.code)
     user.mfa_secret_sealed, user.mfa_method, user.mfa_enabled, user.mfa_last_step = None, None, False, None
     if was_enabled:  # cancelling a pending setup is not a security change
         _audit_mfa(db, auth, request)
@@ -107,7 +109,7 @@ async def confirm_mfa(body: MFAConfirmRequest, auth: CurrentAuth, request: Reque
         return AccountDTO.model_validate(user)  # repeat of a successful confirm
     if not user.mfa_secret_sealed:
         raise ValidationFailed("Сначала запросите включение двухфакторной защиты")
-    await _require_code(user, body.code)
+    await _require_code(db, auth, request, user, body.code)
     user.mfa_enabled = True
     _audit_mfa(db, auth, request)
     await db.commit()
@@ -131,18 +133,20 @@ async def list_sessions(auth: CurrentAuth, db: DB):
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
-async def revoke_session(session_id: str, auth: CurrentAuth, db: DB):
+async def revoke_session(session_id: str, auth: CurrentAuth, request: Request, db: DB):
     res = await db.execute(delete(AuthSession).where(AuthSession.id == session_id,
                                                      AuthSession.user_id == auth.user.id))
     if res.rowcount == 0:
         raise NotFound()
+    audit.record_request(db, auth, request, "sessionRevoked")
     await db.commit()
     return Response(status_code=204)
 
 
 @router.post("/sessions/revoke-others", status_code=204)
-async def revoke_others(auth: CurrentAuth, db: DB):
+async def revoke_others(auth: CurrentAuth, request: Request, db: DB):
     await db.execute(delete(AuthSession).where(AuthSession.user_id == auth.user.id,
                                                AuthSession.id != auth.session.id))
+    audit.record_request(db, auth, request, "otherSessionsRevoked")
     await db.commit()
     return Response(status_code=204)

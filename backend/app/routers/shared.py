@@ -4,7 +4,7 @@ Each member keeps their own copy of the case key, wrapped for them on the invite
 (Docs/_shared_case_format.md). The server stores that blob and hands it only to its owner after accept.
 Access to the case/files for active members is enforced in services/vault.get_case.
 """
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Request, Response
 from sqlalchemy import select
 
 from app.core.errors import Forbidden, NotFound, ValidationFailed
@@ -12,6 +12,7 @@ from app.deps import DB, CurrentAuth
 from app.models import Case, CaseMember, User, new_id
 from app.schemas.dto import CaseInviteDTO, CaseMemberDTO, InviteRequest, WrappedKeyDTO
 from app.schemas.types import precise_now, utcnow
+from app.services import audit
 from app.services.vault import get_case
 
 router = APIRouter(tags=["shared cases (1.3.0)"])
@@ -24,7 +25,7 @@ def member_dto(m: CaseMember, name: str) -> CaseMemberDTO:
 
 
 @router.post("/v1/cases/{case_id}/invites", status_code=204)
-async def invite(case_id: str, body: InviteRequest, auth: CurrentAuth, db: DB):
+async def invite(case_id: str, body: InviteRequest, auth: CurrentAuth, request: Request, db: DB):
     case = await get_case(db, auth.user.id, case_id, owner_only=True, lock=True)
     if body.role == "owner":
         raise ValidationFailed("Можно выдать только роль «Редактор» или «Просмотр»")
@@ -46,6 +47,7 @@ async def invite(case_id: str, body: InviteRequest, auth: CurrentAuth, db: DB):
             m.case_name_ciphertext = body.case_name_ciphertext
         if m.status == "revoked":
             m.status, m.invite_id, m.created_at, m.joined_at = "invited", new_id(), now, None
+    audit.record_request(db, auth, request, "caseShared", case_id=case.id)
     await db.commit()
     return Response(status_code=204)
 
@@ -63,7 +65,7 @@ async def list_members(case_id: str, auth: CurrentAuth, db: DB):
 
 
 @router.delete("/v1/cases/{case_id}/members/{user_id}", status_code=204)
-async def revoke(case_id: str, user_id: str, auth: CurrentAuth, db: DB):
+async def revoke(case_id: str, user_id: str, auth: CurrentAuth, request: Request, db: DB):
     """The owner removes anyone; a member may remove only themselves (leave)."""
     case = await get_case(db, auth.user.id, case_id)
     if user_id == case.owner_id:
@@ -75,6 +77,11 @@ async def revoke(case_id: str, user_id: str, auth: CurrentAuth, db: DB):
         raise NotFound()
     if m.status != "revoked":
         m.status, m.wrapped_key = "revoked", b""
+        if user_id == auth.user.id:
+            audit.record_request(db, auth, request, "caseLeft", case_id=case_id)
+        else:
+            audit.record_request(db, auth, request, "memberRemoved", case_id=case_id)
+            audit.record(db, user_id, "caseAccessRevoked", case_id=case_id, device_name="server")
         await db.commit()
     return Response(status_code=204)
 
@@ -98,12 +105,13 @@ async def list_invites(auth: CurrentAuth, db: DB):
 
 
 @router.post("/v1/invites/{invite_id}/accept", response_model=CaseMemberDTO)
-async def accept(invite_id: str, auth: CurrentAuth, db: DB):
+async def accept(invite_id: str, auth: CurrentAuth, request: Request, db: DB):
     m = (await db.execute(select(CaseMember).where(CaseMember.invite_id == invite_id).with_for_update())
          ).scalar_one_or_none()
     if m is None or m.user_id != auth.user.id or m.status == "revoked":
         raise NotFound()
     if m.status == "invited":
         m.status, m.joined_at = "active", utcnow()
+        audit.record_request(db, auth, request, "inviteAccepted", case_id=m.case_id)
         await db.commit()
     return member_dto(m, auth.user.username)

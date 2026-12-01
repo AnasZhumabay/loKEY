@@ -6,7 +6,7 @@ verification is implemented, purchases are accepted only when LOKEY_ALLOW_TEST_P
 """
 from datetime import timedelta
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from app.core.config import get_settings
 from app.core.errors import ValidationFailed
@@ -14,6 +14,7 @@ from app.deps import DB, CurrentAuth
 from app.models import Subscription
 from app.schemas.dto import PlanDTO, PurchaseRequest, SubscriptionDTO
 from app.schemas.types import utcnow
+from app.services import audit
 from app.services.billing import PLANS, PLANS_BY_ID, plan_is_effective
 
 router = APIRouter(prefix="/v1/billing", tags=["billing"])
@@ -41,7 +42,7 @@ async def subscription(auth: CurrentAuth, db: DB):
 
 
 @router.post("/purchase", response_model=SubscriptionDTO)
-async def purchase(body: PurchaseRequest, auth: CurrentAuth, db: DB):
+async def purchase(body: PurchaseRequest, auth: CurrentAuth, request: Request, db: DB):
     plan = PLANS_BY_ID.get(body.plan_id)
     if plan is None:
         raise ValidationFailed("Неизвестный тариф")
@@ -55,17 +56,19 @@ async def purchase(body: PurchaseRequest, auth: CurrentAuth, db: DB):
     sub.plan_id, sub.status, sub.updated_at = plan.id, "active", now
     sub.apple_transaction = body.apple_transaction
     sub.renews_at = None if plan.period == "free" else now + timedelta(days=365 if plan.period == "year" else 30)
+    audit.record_request(db, auth, request, "planPurchased")
     await db.commit()
     return sub_dto(sub)
 
 
 @router.post("/cancel", response_model=SubscriptionDTO)
-async def cancel(auth: CurrentAuth, db: DB):
+async def cancel(auth: CurrentAuth, request: Request, db: DB):
     """Stops renewal; the paid limit stays until renews_at, then the account falls back to free."""
     sub = await db.get(Subscription, auth.user.id, with_for_update=True)
     if sub is None or sub.plan_id == "free":
         return FREE
     if sub.status == "active":
         sub.status, sub.updated_at = "cancelled", utcnow()
+        audit.record_request(db, auth, request, "planCancelled")
         await db.commit()
     return sub_dto(sub)

@@ -149,6 +149,8 @@ async def verify_mfa(body: MFAVerifyRequest, request: Request, db: DB):
     if step is None:
         ch.attempts += 1
         mfa.record_failure(ch.user_id)
+        audit.record(db, ch.user_id, "mfaCodeFailed", device_name=ch.device_name,
+                     ip_hint=ip_hint(device_from(request).ip))
         await db.commit()
         raise MFAInvalid()
 

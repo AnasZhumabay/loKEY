@@ -3,7 +3,7 @@
 Python field names are already snake_case, which is exactly the wire format.
 Enum values are camelCase strings like in Swift (they are NOT converted).
 """
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import Field
 
@@ -16,6 +16,10 @@ AuditKind = Literal[
     "fileAdded", "fileTrashed", "fileRestored",
     "keyRecovered", "mfaChanged",
 ]
+# Kinds the app knows (its Swift enum is closed: an unknown kind in GET /v1/audit would break decoding).
+CONTRACT_AUDIT_KINDS = frozenset(get_args(AuditKind))
+# Extra facts the server records for investigations (caseShared, memberRemoved, sessionRevoked, ...). They are
+# stored in audit_events but not returned by GET /v1/audit until the app learns them. See Docs/AUDIT_EVENTS.md.
 CLIENT_AUDIT_KINDS = {"caseCreated", "caseDeleted", "caseUnlocked", "caseLocked", "unlockFailed", "keyRecovered"}
 PlanPeriod = Literal["free", "month", "year"]
 SubscriptionStatus = Literal["active", "cancelled", "expired"]

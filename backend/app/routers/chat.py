@@ -4,7 +4,7 @@ The server sees only who → whom, when and size; `ciphertext` is never parsed.
 """
 from datetime import timedelta
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Query, Request, Response
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 
@@ -15,6 +15,7 @@ from app.deps import DB, CurrentAuth
 from app.models import ChatMessage, User
 from app.schemas.dto import AckRequest, ChatEnvelopeDTO, ChatUserDTO, IdentityRequest
 from app.schemas.types import utcnow
+from app.services import audit
 
 router = APIRouter(prefix="/v1/chat", tags=["chat"])
 
@@ -26,7 +27,7 @@ def chat_user(u: User) -> ChatUserDTO:
 
 
 @router.put("/identity", response_model=ChatUserDTO)
-async def register_identity(body: IdentityRequest, auth: CurrentAuth, db: DB):
+async def register_identity(body: IdentityRequest, auth: CurrentAuth, request: Request, db: DB):
     """Publish the X25519 public key. Same key again = OK. A *different* key is refused:
     silently swapping keys would let the server (or a thief) impersonate the user."""
     if len(body.public_key) != 32:
@@ -34,8 +35,11 @@ async def register_identity(body: IdentityRequest, auth: CurrentAuth, db: DB):
     user = await db.get(User, auth.user.id, with_for_update=True)
     if user.chat_identity_key is None:
         user.chat_identity_key = body.public_key
+        audit.record_request(db, auth, request, "chatKeyRegistered")
         await db.commit()
     elif user.chat_identity_key != body.public_key:
+        audit.record_request(db, auth, request, "chatKeySwapRefused")  # worth a trail: stolen token or a reinstall
+        await db.commit()
         raise Conflict("Ключ чата уже зарегистрирован для этого аккаунта")
     return chat_user(user)
 
