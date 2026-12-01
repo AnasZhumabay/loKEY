@@ -6,14 +6,17 @@ from sqlalchemy import delete, select
 from app.core.config import get_settings
 from app.core.errors import Conflict, NotFound, ValidationFailed
 from app.core.ratelimit import limiter
-from app.core.security import open_secret, seal_secret
-from app.deps import DB, CurrentAuth, device_from, ip_hint
-from app.models import AuthSession, User
-from app.routers.auth import valid_email
+from app.core.security import hash_password, open_secret, seal_secret, verify_password
+from app.deps import DB, CurrentAuth, Storage, device_from, ip_hint
+from app.models import AuthSession, Backup, Case, File, FileVersion, User
+from app.routers.auth import MIN_PASSWORD, valid_email
+from app.routers.cases import delete_blobs
 from app.schemas.dto import (
     AccountDTO,
     BackupEmailRequest,
     CaseUsageDTO,
+    ChangePasswordRequest,
+    DeleteAccountRequest,
     MFAConfirmRequest,
     MFARequest,
     MFASetupDTO,
@@ -25,6 +28,9 @@ from app.services.billing import limit_bytes
 from app.services.vault import used_bytes
 
 router = APIRouter(prefix="/v1/account", tags=["account"])
+
+PASSWORD_FAILS = 5            # wrong current passwords per user ...
+PASSWORD_FAIL_WINDOW = 900    # ... per 15 minutes
 
 
 @router.get("", response_model=AccountDTO)
@@ -53,7 +59,7 @@ async def _require_code(db, auth, request, user: User, code: str | None) -> None
     if not code:
         raise ValidationFailed("Нужен код подтверждения")
     mfa.check_not_locked(user.id)
-    secret = open_secret(user.mfa_secret_sealed) if user.mfa_secret_sealed else None
+    secret = open_secret(user.mfa_secret_sealed, user.id) if user.mfa_secret_sealed else None
     step = mfa.totp_step(secret, code, user.mfa_last_step) if secret else None
     if step is None:
         mfa.record_failure(user.id)
@@ -83,7 +89,8 @@ async def set_mfa(body: MFARequest, auth: CurrentAuth, request: Request, db: DB)
             raise Conflict("Двухфакторная защита уже включена. Чтобы выдать новый ключ, сначала отключите её")
         limiter.hit(f"mfa-setup:{user.id}", mfa.MFA_SETUPS, mfa.MFA_SETUP_WINDOW)
         secret = pyotp.random_base32()
-        user.mfa_secret_sealed, user.mfa_method, user.mfa_last_step = seal_secret(secret), "authenticator", None
+        user.mfa_secret_sealed = seal_secret(secret, user.id)
+        user.mfa_method, user.mfa_last_step = "authenticator", None
         user.mfa_enabled = legacy  # strict mode: pending until confirmed
         if legacy:
             _audit_mfa(db, auth, request)
@@ -149,4 +156,54 @@ async def revoke_others(auth: CurrentAuth, request: Request, db: DB):
                                                AuthSession.id != auth.session.id))
     audit.record_request(db, auth, request, "otherSessionsRevoked")
     await db.commit()
+    return Response(status_code=204)
+
+
+async def _require_password(db, auth, request, user: User, password: str) -> None:
+    """Re-authentication for sensitive actions. Wrong password = 400: 401/403 would look like a dead session."""
+    key = f"pw-fail:{user.id}"
+    limiter.check(key, PASSWORD_FAILS, PASSWORD_FAIL_WINDOW)
+    if not await verify_password(user.password_hash, password):
+        limiter.add(key)
+        audit.record_request(db, auth, request, "passwordCheckFailed")
+        await db.commit()
+        raise ValidationFailed("Неверный пароль")
+    limiter.reset(key)
+
+
+@router.post("/password", status_code=204)
+async def change_password(body: ChangePasswordRequest, request: Request, auth: CurrentAuth, db: DB):
+    """B-18: change the password. Needs the current one (and a TOTP code if MFA is on); other devices are signed out."""
+    user = await db.get(User, auth.user.id, with_for_update=True)
+    await _require_password(db, auth, request, user, body.current_password)
+    if user.mfa_enabled:
+        await _require_code(db, auth, request, user, body.code)
+    if len(body.new_password) < MIN_PASSWORD:
+        raise ValidationFailed("Пароль — минимум 8 символов")
+    if body.new_password == body.current_password:
+        raise ValidationFailed("Новый пароль должен отличаться от текущего")
+    user.password_hash = await hash_password(body.new_password)
+    await db.execute(delete(AuthSession).where(AuthSession.user_id == user.id, AuthSession.id != auth.session.id))
+    audit.record_request(db, auth, request, "passwordChanged")
+    await db.commit()
+    return Response(status_code=204)
+
+
+@router.post("/delete", status_code=204)
+async def delete_account(body: DeleteAccountRequest, request: Request, auth: CurrentAuth, db: DB, storage: Storage):
+    """B-18: delete the account for good: all rows go by FK cascade, then the blobs on disk.
+
+    POST, not DELETE with a body: some HTTP clients and proxies drop a body on DELETE.
+    """
+    user = await db.get(User, auth.user.id, with_for_update=True)
+    await _require_password(db, auth, request, user, body.password)
+    if user.mfa_enabled:
+        await _require_code(db, auth, request, user, body.code)
+    owned = select(File.id).join(Case, Case.id == File.case_id).where(Case.owner_id == user.id)
+    keys = [k for (k,) in await db.execute(select(File.blob_key).where(File.id.in_(owned), File.blob_key.is_not(None)))]
+    keys += [k for (k,) in await db.execute(select(FileVersion.blob_key).where(FileVersion.file_id.in_(owned)))]
+    keys += [k for (k,) in await db.execute(select(Backup.blob_key).where(Backup.user_id == user.id))]
+    await db.execute(delete(User).where(User.id == user.id))
+    await db.commit()
+    await delete_blobs(storage, [k for k in keys if k])
     return Response(status_code=204)

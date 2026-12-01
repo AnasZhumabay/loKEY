@@ -85,6 +85,17 @@ class MFARequest(Schema):
     code: str | None = Field(default=None, max_length=16)  # current TOTP; required to disable MFA
 
 
+class ChangePasswordRequest(Schema):
+    current_password: str = Field(max_length=1024)
+    new_password: str = Field(max_length=1024)
+    code: str | None = Field(default=None, max_length=16)  # current TOTP, required when MFA is on
+
+
+class DeleteAccountRequest(Schema):
+    password: str = Field(max_length=1024)
+    code: str | None = Field(default=None, max_length=16)  # current TOTP, required when MFA is on
+
+
 class MFAConfirmRequest(Schema):
     code: str = Field(max_length=16)
 

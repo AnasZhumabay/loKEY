@@ -16,6 +16,9 @@ class Settings(BaseSettings):
 
     # Server-side secret: encrypts TOTP secrets at rest. Random, 32+ chars, private.
     secret_key: str  # LOKEY_SECRET_KEY
+    # Old keys, comma separated (LOKEY_SECRET_KEY_PREVIOUS). Sealed TOTP secrets made under them still open;
+    # new ones always use secret_key. Drop a key from the list once nothing is sealed under it any more.
+    secret_key_previous: str = ""
 
     # Tokens (opaque random strings, only their SHA-256 is stored)
     access_token_ttl_seconds: int = 3600  # contract: access token lives ~1 h

@@ -10,7 +10,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.errors import MFAInvalid, Unauthorized, ValidationFailed
 from app.core.ratelimit import limiter
-from app.core.security import hash_password, new_token, open_secret, token_hash, verify_password
+from app.core.security import (
+    hash_password,
+    needs_reseal,
+    new_token,
+    open_secret,
+    seal_secret,
+    token_hash,
+    verify_password,
+)
 from app.deps import DB, CurrentAuth, Device, device_from, ip_hint
 from app.models import AuthSession, MFAChallenge, User
 from app.schemas.dto import (
@@ -144,7 +152,7 @@ async def verify_mfa(body: MFAVerifyRequest, request: Request, db: DB):
         raise Unauthorized("Срок подтверждения истёк, войдите снова")
     user = await db.get(User, ch.user_id, with_for_update=True)
     mfa.check_not_locked(ch.user_id)  # a locked user is refused even with a correct code
-    secret = open_secret(user.mfa_secret_sealed) if user and user.mfa_secret_sealed else None
+    secret = open_secret(user.mfa_secret_sealed, user.id) if user and user.mfa_secret_sealed else None
     step = mfa.totp_step(secret, body.code.strip(), user.mfa_last_step) if secret else None
     if step is None:
         ch.attempts += 1
@@ -156,6 +164,8 @@ async def verify_mfa(body: MFAVerifyRequest, request: Request, db: DB):
 
     mfa.clear_failures(user.id)
     user.mfa_last_step = step
+    if needs_reseal(user.mfa_secret_sealed):  # legacy format or an old key: move it to the current one
+        user.mfa_secret_sealed = seal_secret(secret, user.id)
     await db.delete(ch)
     device = Device(name=ch.device_name, platform=ch.platform, app_version=ch.app_version, ip=device_from(request).ip)
     session = issue_session(db, user, device)
