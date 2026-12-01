@@ -92,18 +92,33 @@ enum CryptoService {
 
     // MARK: PBKDF2 и обёртка секрета фразой восстановления
     static var defaultRounds: Int {
+        // Ослабленные раунды только в отладочной сборке: число раундов записывается в блоб, который уходит на сервер (F-05).
+        #if DEBUG
         let env = ProcessInfo.processInfo.environment
         if env["XCTestConfigurationFilePath"] != nil || env["XCTestBundlePath"] != nil || env["LOKEY_FAST_KDF"] != nil {
             return 20_000
         }
+        #endif
         return 600_000
     }
 
-    static func pbkdf2(password: Data, salt: Data, rounds: Int) -> SymmetricKey {
+    /// Нижняя граница раундов при чтении чужого блоба (P6.2): в релизе 100 000, в отладке 1 000 ради быстрых тестов.
+    static var minAcceptedRounds: Int {
+        #if DEBUG
+        return 1_000
+        #else
+        return 100_000
+        #endif
+    }
+
+    /// Бросает `.malformed`, если параметры неверны или CommonCrypto вернул ошибку: ключ из нулей не выдаётся никогда (F-04).
+    static func pbkdf2(password: Data, salt: Data, rounds: Int) throws -> SymmetricKey {
+        guard rounds > 0, rounds <= Int(UInt32.max) else { throw CryptoError.malformed }
         var out = [UInt8](repeating: 0, count: 32)
+        var status: Int32 = Int32(kCCParamError)
         password.withUnsafeBytes { pw in
             salt.withUnsafeBytes { s in
-                _ = CCKeyDerivationPBKDF(
+                status = CCKeyDerivationPBKDF(
                     CCPBKDFAlgorithm(kCCPBKDF2),
                     pw.bindMemory(to: Int8.self).baseAddress, password.count,
                     s.bindMemory(to: UInt8.self).baseAddress, salt.count,
@@ -111,6 +126,7 @@ enum CryptoService {
                     &out, out.count)
             }
         }
+        guard status == Int32(kCCSuccess) else { throw CryptoError.malformed }
         return SymmetricKey(data: out)
     }
 
@@ -122,7 +138,7 @@ enum CryptoService {
     static func wrapSecret(_ secret: Data, words: [String], rounds: Int? = nil) throws -> Data {
         let r = rounds ?? defaultRounds
         let salt = randomBytes(16)
-        let kek = pbkdf2(password: phraseData(words), salt: salt, rounds: r)
+        let kek = try pbkdf2(password: phraseData(words), salt: salt, rounds: r)
         var rb = UInt32(r).bigEndian
         return salt + Data(bytes: &rb, count: 4) + (try seal(secret, key: kek))
     }
@@ -131,8 +147,8 @@ enum CryptoService {
         guard wrapped.count > 20 + sealOverhead else { throw CryptoError.malformed }
         let salt = wrapped.prefix(16)
         let r = wrapped.subdata(in: 16..<20).reduce(0) { ($0 << 8) | Int($1) }
-        guard (1_000...5_000_000).contains(r) else { throw CryptoError.malformed }
-        let kek = pbkdf2(password: phraseData(words), salt: Data(salt), rounds: r)
+        guard (minAcceptedRounds...5_000_000).contains(r) else { throw CryptoError.malformed }
+        let kek = try pbkdf2(password: phraseData(words), salt: Data(salt), rounds: r)
         return try open(wrapped.dropFirst(20), key: kek)
     }
 }

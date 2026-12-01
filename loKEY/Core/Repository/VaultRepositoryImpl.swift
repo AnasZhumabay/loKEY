@@ -246,8 +246,11 @@ actor VaultRepositoryImpl: VaultRepository {
         let rec = CaseRecordDTO(id: id, sealedHeader: try CryptoService.seal(try json(h), key: vk),
                                 recoveryWrappedKey: try CryptoService.wrapSecret(secret, words: words, rounds: kdfRounds),
                                 fileCount: 0, storageBytes: 0, revision: 0, createdAt: now, updatedAt: now, deletedAt: nil)
-        let created = try await mapped { try await api.cases.create(rec) }
+        // Сначала ключ в Keychain, потом запись на сервере: иначе при сбое Keychain на сервере остаётся «осиротевший» кейс (F-22).
         do { try keys.setCaseSecret(secret, caseID: id, policy: secretPolicy) } catch { throw VaultError.server("Не удалось сохранить ключ в связке ключей") }
+        let created: CaseRecordDTO
+        do { created = try await mapped { try await api.cases.create(rec) } }
+        catch { keys.removeCaseSecret(id); throw error }
         unlocked[id] = ck; records[id] = created; headers[id] = h; names[id] = h
         await fireAudit(.caseCreated, id)
         return NewCaseResult(vaultCase: vaultCase(created, h), keyString: KeyFormat.format(secret),
