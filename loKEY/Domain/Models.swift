@@ -31,6 +31,11 @@ struct FileMetadata: Codable, Equatable, Sendable {
     var contentSha256: String
     /// Распознанный на устройстве текст скана (для поиска). Лежит ВНУТРИ шифртекста, сервер его не видит.
     var ocrText: String? = nil
+    /// Формат ШИФРТЕКСТА СОДЕРЖИМОГО: nil/1 — старый (без AAD), 2 — с AAD кейса и файла (`CryptoService.sealBound`).
+    /// Лежит внутри запечатанных метаданных, поэтому сервер не может «понизить» файл до старого формата.
+    var format: Int? = nil
+    /// true — содержимое обязано открываться строго по v2.
+    var contentIsBound: Bool { (format ?? 1) >= 2 }
 }
 
 struct VaultCase: Identifiable, Equatable, Sendable {

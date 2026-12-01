@@ -34,6 +34,46 @@ enum CryptoService {
         } catch { throw CryptoError.authenticationFailed }
     }
 
+    // MARK: Формат v2: AAD связывает шифртекст с кейсом и файлом (CRYPTO.md, P6.1)
+    //
+    //  blob = 0x02 ‖ AES-256-GCM.combined(nonce ‖ ct ‖ tag)
+    //  AAD  = UTF-8(purpose ‖ "|" ‖ caseId ‖ "|" ‖ fileId),  purpose = "lokey.file.v2" (содержимое) / "lokey.filemeta.v2" (метаданные)
+    //
+    //  Сервер хранит blob и метаданные и мог бы переставить их между файлами одного кейса: теперь тег GCM не сойдётся.
+    //  Старый формат (без версии и AAD) читается, пока есть такие данные. Признак «содержимое уже в v2» лежит в запечатанных
+    //  метаданных (`FileMetadata.format == 2`): по нему содержимое открывается СТРОГО, подсунуть старый blob вместо v2 нельзя.
+    static let boundVersion: UInt8 = 0x02
+
+    enum Purpose: String {
+        case content = "lokey.file.v2"
+        case metadata = "lokey.filemeta.v2"
+    }
+
+    static func boundAAD(_ purpose: Purpose, caseId: String, fileId: String) -> Data {
+        Data("\(purpose.rawValue)|\(caseId)|\(fileId)".utf8)
+    }
+
+    static func sealBound(_ plain: Data, key: SymmetricKey, purpose: Purpose, caseId: String, fileId: String) throws -> Data {
+        do {
+            let box = try AES.GCM.seal(plain, using: key, authenticating: boundAAD(purpose, caseId: caseId, fileId: fileId))
+            guard let combined = box.combined else { throw CryptoError.sealFailed }
+            return Data([boundVersion]) + combined
+        } catch { throw CryptoError.sealFailed }
+    }
+
+    /// `allowLegacy`: разрешить и старый формат (без версии и AAD). Для данных, помеченных как v2, передавайте false.
+    static func openBound(_ blob: Data, key: SymmetricKey, purpose: Purpose, caseId: String, fileId: String,
+                          allowLegacy: Bool) throws -> Data {
+        // Первый байт старого формата случаен (это nonce) и может совпасть с 0x02: поэтому при неудаче v2 пробуем старый.
+        if blob.first == boundVersion, blob.count > 1 + sealOverhead,
+           let box = try? AES.GCM.SealedBox(combined: blob.dropFirst()),
+           let plain = try? AES.GCM.open(box, using: key, authenticating: boundAAD(purpose, caseId: caseId, fileId: fileId)) {
+            return plain
+        }
+        guard allowLegacy else { throw CryptoError.authenticationFailed }
+        return try open(blob, key: key)
+    }
+
     // MARK: Ключ кейса
     /// HKDF-SHA256 от 20-байтного секрета кейса → 32-байтный ключ.
     static func caseKey(fromSecret secret: Data) -> SymmetricKey {

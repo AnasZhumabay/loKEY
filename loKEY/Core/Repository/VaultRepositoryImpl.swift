@@ -493,8 +493,11 @@ actor VaultRepositoryImpl: VaultRepository {
 
     // MARK: Файлы
     private func metadata(_ r: FileRecordDTO, key k: SymmetricKey) throws -> FileMetadata {
-        do { return try unjson(FileMetadata.self, try CryptoService.open(r.sealedMetadata, key: k)) }
-        catch { throw VaultError.integrityFailed(fileID: r.id) }
+        do {
+            let raw = try CryptoService.openBound(r.sealedMetadata, key: k, purpose: .metadata, caseId: r.caseId, fileId: r.id,
+                                                  allowLegacy: true)
+            return try unjson(FileMetadata.self, raw)
+        } catch { throw VaultError.integrityFailed(fileID: r.id) }
     }
     private func vaultFile(_ r: FileRecordDTO, _ m: FileMetadata?) -> VaultFile {
         VaultFile(id: r.id, caseID: r.caseId, name: m?.name ?? "Зашифрованный файл", kind: m?.kind ?? .other,
@@ -531,15 +534,17 @@ actor VaultRepositoryImpl: VaultRepository {
         let k = try key(caseID)
         progress(UploadProgress(stage: .encrypting, fraction: 0))
         let usage = try await mapped { try await api.account.storageUsage() }
-        if usage.usedBytes + Int64(data.count + CryptoService.sealOverhead) > usage.limitBytes {
+        if usage.usedBytes + Int64(data.count + CryptoService.sealOverhead + 1) > usage.limitBytes {
             throw VaultError.quotaExceeded(limitBytes: usage.limitBytes)
         }
+        let fileId = newID()
         let meta = FileMetadata(name: name, kind: kind, plainBytes: Int64(data.count), note: note, favorite: false, offline: false,
-                                contentSha256: CryptoService.sha256Hex(data), ocrText: ocrText)
-        let blob = try CryptoService.seal(data, key: k)
+                                contentSha256: CryptoService.sha256Hex(data), ocrText: ocrText, format: 2)
+        let blob = try CryptoService.sealBound(data, key: k, purpose: .content, caseId: caseID, fileId: fileId)
         let sha = CryptoService.sha256Hex(blob)
         let now = Date()
-        let rec = FileRecordDTO(id: newID(), caseId: caseID, sealedMetadata: try CryptoService.seal(try json(meta), key: k),
+        let sealedMeta = try CryptoService.sealBound(try json(meta), key: k, purpose: .metadata, caseId: caseID, fileId: fileId)
+        let rec = FileRecordDTO(id: fileId, caseId: caseID, sealedMetadata: sealedMeta,
                                 ciphertextSize: Int64(blob.count), ciphertextSha256: sha, revision: 0, createdAt: now, updatedAt: now, deletedAt: nil)
         progress(UploadProgress(stage: .encrypting, fraction: 1))
         let created = try await mapped { try await api.files.create(rec) }
@@ -577,8 +582,9 @@ actor VaultRepositoryImpl: VaultRepository {
         let k = try key(r.caseId)
         let blob = try await mapped { try await api.files.downloadCiphertext(fileId: r.id) }
         guard CryptoService.sha256Hex(blob) == r.ciphertextSha256 else { throw VaultError.integrityFailed(fileID: r.id) }
-        guard let plain = try? CryptoService.open(blob, key: k) else { throw VaultError.integrityFailed(fileID: r.id) }
         let m = try metadata(r, key: k)
+        guard let plain = try? CryptoService.openBound(blob, key: k, purpose: .content, caseId: r.caseId, fileId: r.id,
+                                                       allowLegacy: !m.contentIsBound) else { throw VaultError.integrityFailed(fileID: r.id) }
         guard CryptoService.sha256Hex(plain) == m.contentSha256 else { throw VaultError.integrityFailed(fileID: r.id) }
         return (plain, m)
     }
@@ -602,7 +608,7 @@ actor VaultRepositoryImpl: VaultRepository {
         if let favorite { m.favorite = favorite }
         if let offline { m.offline = offline }
         let expected = r.revision
-        r.sealedMetadata = try CryptoService.seal(try json(m), key: k)
+        r.sealedMetadata = try CryptoService.sealBound(try json(m), key: k, purpose: .metadata, caseId: r.caseId, fileId: r.id)
         let updated = try await mapped { try await api.files.update(r, expectedRevision: expected) }
         fileIndex[id] = updated
         return vaultFile(updated, m)
@@ -623,7 +629,8 @@ actor VaultRepositoryImpl: VaultRepository {
         var out = [FileVersion(id: "current", name: cur.name, kind: cur.kind, bytes: cur.plainBytes, createdAt: r.updatedAt, isCurrent: true)]
         let vs = try await mapped { try await api.files.listVersions(fileId: fileID) }
         for v in vs {
-            let m = (try? CryptoService.open(v.sealedMetadata, key: k)).flatMap { try? unjson(FileMetadata.self, $0) }
+            let m = (try? CryptoService.openBound(v.sealedMetadata, key: k, purpose: .metadata, caseId: r.caseId, fileId: fileID,
+                                                  allowLegacy: true)).flatMap { try? unjson(FileMetadata.self, $0) }
             out.append(FileVersion(id: v.id, name: m?.name ?? "Версия", kind: m?.kind ?? .other, bytes: m?.plainBytes ?? v.ciphertextSize,
                                    createdAt: v.createdAt, isCurrent: false))
         }
@@ -639,9 +646,11 @@ actor VaultRepositoryImpl: VaultRepository {
         progress(UploadProgress(stage: .encrypting, fraction: 0))
         var m = try metadata(r, key: k)
         m.plainBytes = Int64(data.count); m.contentSha256 = CryptoService.sha256Hex(data)
-        let blob = try CryptoService.seal(data, key: k)
+        m.format = 2   // новое содержимое всегда в v2
+        let blob = try CryptoService.sealBound(data, key: k, purpose: .content, caseId: r.caseId, fileId: fileID)
         let sha = CryptoService.sha256Hex(blob)
-        let req = ReplaceFileRequest(sealedMetadata: try CryptoService.seal(try json(m), key: k), ciphertextSize: Int64(blob.count),
+        let sealedMeta = try CryptoService.sealBound(try json(m), key: k, purpose: .metadata, caseId: r.caseId, fileId: fileID)
+        let req = ReplaceFileRequest(sealedMetadata: sealedMeta, ciphertextSize: Int64(blob.count),
                                      ciphertextSha256: sha, expectedRevision: r.revision)
         progress(UploadProgress(stage: .encrypting, fraction: 1))
         let updated = try await mapped { try await api.files.replaceContent(fileId: fileID, request: req) }
@@ -670,9 +679,12 @@ actor VaultRepositoryImpl: VaultRepository {
         guard let v = vs.first(where: { $0.id == versionID }) else { throw VaultError.server("Версия не найдена") }
         let blob = try await mapped { try await api.files.downloadVersionCiphertext(versionId: versionID) }
         guard CryptoService.sha256Hex(blob) == v.ciphertextSha256 else { throw VaultError.integrityFailed(fileID: fileID) }
-        guard let plain = try? CryptoService.open(blob, key: k) else { throw VaultError.integrityFailed(fileID: fileID) }
         // Сервер задаёт ciphertextSha256 сам, поэтому сверяем ещё и хэш открытого содержимого из запечатанных метаданных версии.
-        guard let metaRaw = try? CryptoService.open(v.sealedMetadata, key: k), let meta = try? unjson(FileMetadata.self, metaRaw),
+        guard let metaRaw = try? CryptoService.openBound(v.sealedMetadata, key: k, purpose: .metadata, caseId: r.caseId, fileId: fileID,
+                                                         allowLegacy: true),
+              let meta = try? unjson(FileMetadata.self, metaRaw),
+              let plain = try? CryptoService.openBound(blob, key: k, purpose: .content, caseId: r.caseId, fileId: fileID,
+                                                       allowLegacy: !meta.contentIsBound),
               CryptoService.sha256Hex(plain) == meta.contentSha256 else { throw VaultError.integrityFailed(fileID: fileID) }
         return plain
     }
@@ -740,11 +752,15 @@ actor VaultRepositoryImpl: VaultRepository {
             throw VaultError.quotaExceeded(limitBytes: usage.limitBytes)
         }
         for r in recs {
-            let (plain, m) = try await fetchPlain(r)
-            let blob = try CryptoService.seal(plain, key: target)
+            let (plain, old) = try await fetchPlain(r)
+            var m = old
+            m.format = 2   // перенос заново шифрует содержимое под новый кейс и новый id
+            let newId = newID()
+            let blob = try CryptoService.sealBound(plain, key: target, purpose: .content, caseId: toCaseID, fileId: newId)
             let sha = CryptoService.sha256Hex(blob)
             let now = Date()
-            let rec = FileRecordDTO(id: newID(), caseId: toCaseID, sealedMetadata: try CryptoService.seal(try json(m), key: target),
+            let sealedMeta = try CryptoService.sealBound(try json(m), key: target, purpose: .metadata, caseId: toCaseID, fileId: newId)
+            let rec = FileRecordDTO(id: newId, caseId: toCaseID, sealedMetadata: sealedMeta,
                                     ciphertextSize: Int64(blob.count), ciphertextSha256: sha, revision: 0, createdAt: now, updatedAt: now, deletedAt: nil)
             let created = try await mapped { try await api.files.create(rec) }
             do { try await mapped { try await api.files.uploadCiphertext(fileId: created.id, data: blob, sha256: sha) { _ in } } }
