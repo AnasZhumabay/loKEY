@@ -78,6 +78,11 @@ class BackupEmailRequest(Schema):
 class MFARequest(Schema):
     enabled: bool
     method: MFAMethod = "authenticator"
+    code: str | None = Field(default=None, max_length=16)  # current TOTP; required to disable MFA
+
+
+class MFAConfirmRequest(Schema):
+    code: str = Field(max_length=16)
 
 
 class MFASetupDTO(Schema):

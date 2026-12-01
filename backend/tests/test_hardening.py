@@ -108,3 +108,10 @@ def test_test_purchases_cannot_be_forced_on_in_prod():
 
 def test_test_purchases_can_be_switched_off_in_dev():
     assert _settings(env="dev", allow_test_purchases=False).allow_test_purchases is False
+
+
+def test_mfa_legacy_switch_refused_in_prod_allowed_in_dev():
+    with pytest.raises(ValidationError):
+        _settings(env="prod", mfa_legacy_one_step=True)
+    assert _settings(env="dev", mfa_legacy_one_step=True).mfa_legacy_one_step is True
+    assert _settings(env="dev").mfa_legacy_one_step is False

@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     # Billing: accept purchases without a verified App Store transaction (StoreKit isn't wired in the app yet)
     allow_test_purchases: bool | None = None  # default: True only in dev/test; refused in prod
 
+    # Old one-step MFA (enable without confirming a code, disable without a code) for an app that does not
+    # send `code` yet. dev/test only; refused in prod. See Docs/MFA_CONFIRMATION.md.
+    mfa_legacy_one_step: bool = False
+
     @model_validator(mode="after")
     def _check(self) -> "Settings":
         if "[" in self.secret_key or "[" in self.database_url:
@@ -52,6 +56,8 @@ class Settings(BaseSettings):
             self.allow_test_purchases = self.env in ("dev", "test")
         elif self.allow_test_purchases and self.env == "prod":
             raise ValueError("LOKEY_ALLOW_TEST_PURCHASES cannot be enabled when LOKEY_ENV=prod")
+        if self.mfa_legacy_one_step and self.env == "prod":
+            raise ValueError("LOKEY_MFA_LEGACY_ONE_STEP cannot be enabled when LOKEY_ENV=prod")
         return self
 
     @property

@@ -1,9 +1,13 @@
 """Auth, MFA, refresh rotation, sessions, account."""
 import re
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
 import pyotp
+import pytest
 
+from app.core.ratelimit import limiter
+from app.services import mfa as mfa_service
 from tests.conftest import bearer
 
 DATE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
@@ -107,21 +111,66 @@ def _totp_from(uri: str) -> pyotp.TOTP:
     return pyotp.TOTP(parse_qs(urlparse(uri).query)["secret"][0])
 
 
-async def test_mfa_full_flow(client, register):
+class _Clock:
+    """Frozen time for the TOTP code (one 30 s step per tick), so codes never straddle a real step boundary."""
+
+    def __init__(self):
+        self.t = datetime(2030, 1, 1, 0, 0, 0, tzinfo=UTC)
+
+    def now(self):
+        return self.t
+
+    def tick(self, seconds: int = 30):
+        self.t += timedelta(seconds=seconds)
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    c = _Clock()
+    monkeypatch.setattr("app.services.mfa.utcnow", c.now)
+    return c
+
+
+async def _setup_mfa(u):
+    r = await u.req("PUT", "/v1/account/mfa", json={"enabled": True, "method": "authenticator"})
+    assert r.status_code == 200, r.text
+    return _totp_from(r.json()["otpauth_uri"])
+
+
+async def _enable_mfa(u, clock):
+    """Both steps: PUT /mfa (pending secret) and POST /mfa/confirm with a valid code."""
+    totp = await _setup_mfa(u)
+    r = await u.req("POST", "/v1/account/mfa/confirm", json={"code": totp.at(clock.t)})
+    assert r.status_code == 200 and r.json()["mfa_enabled"] is True, r.text
+    return totp
+
+
+async def test_mfa_full_flow(client, register, clock):
     u = await register()
     assert (await u.req("PUT", "/v1/account/mfa", json={"enabled": True, "method": "sms"})).status_code == 400
     r = await u.req("PUT", "/v1/account/mfa", json={"enabled": True, "method": "authenticator"})
     assert r.status_code == 200 and r.json()["method"] == "authenticator"
     assert r.json()["otpauth_uri"].startswith("otpauth://totp/loKEY:")
     totp = _totp_from(r.json()["otpauth_uri"])
-    assert (await u.req("GET", "/v1/account")).json()["mfa_enabled"] is True
 
+    # Pending: the secret exists but MFA is not on until a code from it is confirmed.
+    assert (await u.req("GET", "/v1/account")).json()["mfa_enabled"] is False
     login = {"identifier": u.username, "password": u.password}
+    assert set((await client.post("/v1/auth/login", json=login)).json()) == {"session"}
+    wrong = await u.req("POST", "/v1/account/mfa/confirm", json={"code": "000000"})
+    assert wrong.status_code == 400
+    assert (await u.req("GET", "/v1/account")).json()["mfa_enabled"] is False
+    ok = await u.req("POST", "/v1/account/mfa/confirm", json={"code": totp.at(clock.t)})
+    assert ok.status_code == 200 and ok.json()["mfa_enabled"] is True
+    assert (await u.req("GET", "/v1/account")).json()["mfa_enabled"] is True
+    assert (await u.req("PUT", "/v1/account/mfa", json={"enabled": True})).status_code == 409  # no silent re-key
+
+    clock.tick()
     ch = (await client.post("/v1/auth/login", json=login)).json()
     assert set(ch) == {"mfa_challenge_id"}
     bad = await client.post("/v1/auth/mfa/verify", json={"challenge_id": ch["mfa_challenge_id"], "code": "000000"})
     assert bad.status_code == 401 and bad.json()["code"] == "mfa_invalid"
-    code = totp.now()
+    code = totp.at(clock.t)
     ok = await client.post("/v1/auth/mfa/verify", json={"challenge_id": ch["mfa_challenge_id"], "code": code})
     assert ok.status_code == 200 and ok.json()["account"]["mfa_enabled"] is True
     # The challenge is single-use, and the same code can't be replayed on a new challenge.
@@ -131,20 +180,81 @@ async def test_mfa_full_flow(client, register):
     replay = await client.post("/v1/auth/mfa/verify", json={"challenge_id": ch2, "code": code})
     assert replay.json()["code"] == "mfa_invalid"
 
-    r = await u.req("PUT", "/v1/account/mfa", json={"enabled": False, "method": "authenticator"})
+    # Disabling needs a fresh valid code: the access token alone is not enough.
+    no_code = await u.req("PUT", "/v1/account/mfa", json={"enabled": False, "method": "authenticator"})
+    assert no_code.status_code == 400
+    bad_code = await u.req("PUT", "/v1/account/mfa", json={"enabled": False, "code": "000000"})
+    assert bad_code.status_code == 400
+    assert (await u.req("GET", "/v1/account")).json()["mfa_enabled"] is True
+    clock.tick()
+    off = {"enabled": False, "method": "authenticator", "code": totp.at(clock.t)}
+    r = await u.req("PUT", "/v1/account/mfa", json=off)
     assert r.status_code == 204 and r.content == b""
     assert set((await client.post("/v1/auth/login", json=login)).json()) == {"session"}
-    assert [e["kind"] for e in (await u.req("GET", "/v1/audit")).json()].count("mfaChanged") == 2
+    kinds = [e["kind"] for e in (await u.req("GET", "/v1/audit")).json()]
+    assert kinds.count("mfaChanged") == 2  # confirm + disable
 
 
-async def test_mfa_challenge_dies_after_5_wrong_codes(client, register):
+async def test_mfa_confirm_without_setup_is_refused(register):
     u = await register()
-    await u.req("PUT", "/v1/account/mfa", json={"enabled": True, "method": "authenticator"})
+    r = await u.req("POST", "/v1/account/mfa/confirm", json={"code": "123456"})
+    assert r.status_code == 400
+    assert (await u.req("GET", "/v1/account")).json()["mfa_enabled"] is False
+
+
+async def test_pending_setup_can_be_cancelled_without_code(register):
+    u = await register()
+    await _setup_mfa(u)
+    r = await u.req("PUT", "/v1/account/mfa", json={"enabled": False})
+    assert r.status_code == 204
+    assert [e["kind"] for e in (await u.req("GET", "/v1/audit")).json()].count("mfaChanged") == 0
+
+
+async def test_mfa_challenge_dies_after_5_wrong_codes(client, register, clock):
+    u = await register()
+    await _enable_mfa(u, clock)
     ch = (await client.post("/v1/auth/login", json={"identifier": u.username, "password": u.password})).json()
     for _ in range(5):
         await client.post("/v1/auth/mfa/verify", json={"challenge_id": ch["mfa_challenge_id"], "code": "111111"})
     r = await client.post("/v1/auth/mfa/verify", json={"challenge_id": ch["mfa_challenge_id"], "code": "111111"})
     assert r.status_code == 401 and r.json()["code"] == "unauthorized"
+
+
+async def test_mfa_failures_are_limited_per_user_across_challenges(client, register, clock):
+    """B-03: fresh challenges (each with its own 5 tries) must not give unlimited guesses."""
+    u = await register()
+    totp = await _enable_mfa(u, clock)
+    clock.tick()
+    login = {"identifier": u.username, "password": u.password}
+    spare = (await client.post("/v1/auth/login", json=login)).json()["mfa_challenge_id"]
+    guesses = 0
+    while guesses < mfa_service.MFA_FAILS:
+        ch = (await client.post("/v1/auth/login", json=login)).json()["mfa_challenge_id"]
+        for _ in range(5):
+            r = await client.post("/v1/auth/mfa/verify", json={"challenge_id": ch, "code": "111111"})
+            assert r.status_code == 401
+            guesses += 1
+    # Locked: no new challenge even with the right password, and a correct code on an old challenge is refused.
+    r = await client.post("/v1/auth/login", json=login)
+    assert r.status_code == 429 and r.json()["code"] == "rate_limited"
+    r = await client.post("/v1/auth/mfa/verify", json={"challenge_id": spare, "code": totp.at(clock.t)})
+    assert r.status_code == 429
+    # The same lock covers disabling MFA with a stolen access token.
+    r = await u.req("PUT", "/v1/account/mfa", json={"enabled": False, "code": totp.at(clock.t)})
+    assert r.status_code == 429
+    limiter.clear()  # the window passed
+    ok = await client.post("/v1/auth/login", json=login)
+    assert set(ok.json()) == {"mfa_challenge_id"}
+
+
+async def test_mfa_legacy_one_step_switch(client, register, settings):
+    """Dev/test only switch for an app that does not send codes yet (Docs/MFA_CONFIRMATION.md)."""
+    settings.mfa_legacy_one_step = True
+    u = await register()
+    await _setup_mfa(u)
+    assert (await u.req("GET", "/v1/account")).json()["mfa_enabled"] is True
+    r = await u.req("PUT", "/v1/account/mfa", json={"enabled": False, "method": "authenticator"})
+    assert r.status_code == 204
 
 
 async def test_backup_email_set_and_clear(register):

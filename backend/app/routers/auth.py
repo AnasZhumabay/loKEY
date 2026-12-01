@@ -2,7 +2,6 @@
 import re
 from datetime import timedelta
 
-import pyotp
 from fastapi import APIRouter, Request, Response
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -11,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.errors import MFAInvalid, Unauthorized, ValidationFailed
 from app.core.ratelimit import limiter
-from app.core.security import hash_password, new_token, open_secret, safe_equal, token_hash, verify_password
+from app.core.security import hash_password, new_token, open_secret, token_hash, verify_password
 from app.deps import DB, CurrentAuth, Device, device_from, ip_hint
 from app.models import AuthSession, MFAChallenge, User
 from app.schemas.dto import (
@@ -25,7 +24,7 @@ from app.schemas.dto import (
     SessionDTO,
 )
 from app.schemas.types import utcnow
-from app.services import audit
+from app.services import audit, mfa
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
 
@@ -114,6 +113,7 @@ async def login(body: LoginRequest, request: Request, db: DB):
     limiter.reset(fail_key)
 
     if user.mfa_enabled:
+        mfa.check_not_locked(user.id)  # too many wrong codes: no new challenge
         ch = MFAChallenge(user_id=user.id, attempts=0, device_name=device.name, platform=device.platform,
                           app_version=device.app_version,
                           expires_at=utcnow() + timedelta(seconds=get_settings().mfa_challenge_ttl_seconds))
@@ -127,20 +127,9 @@ async def login(body: LoginRequest, request: Request, db: DB):
     return LoginResponse(session=session)
 
 
-def _totp_step(secret: str, code: str, last_step: int | None) -> int | None:
-    """Return the matched time-step (±1 step of clock drift), refusing already-used steps (replay)."""
-    if not code.isdigit() or len(code) != 6:
-        return None
-    totp = pyotp.TOTP(secret)
-    now_step = int(utcnow().timestamp()) // totp.interval
-    for step in (now_step - 1, now_step, now_step + 1):
-        if safe_equal(totp.at(step * totp.interval), code) and (last_step is None or step > last_step):
-            return step
-    return None
-
-
 @router.post("/mfa/verify", response_model=SessionDTO)
 async def verify_mfa(body: MFAVerifyRequest, request: Request, db: DB):
+    limiter.hit(f"mfa-ip:{device_from(request).ip}", mfa.MFA_IP_ATTEMPTS, mfa.MFA_IP_WINDOW)
     ch = await db.get(MFAChallenge, body.challenge_id, with_for_update=True)
     if ch is None or ch.expires_at <= utcnow() or ch.attempts >= MFA_ATTEMPTS:
         if ch is not None:
@@ -148,13 +137,16 @@ async def verify_mfa(body: MFAVerifyRequest, request: Request, db: DB):
             await db.commit()
         raise Unauthorized("Срок подтверждения истёк, войдите снова")
     user = await db.get(User, ch.user_id, with_for_update=True)
+    mfa.check_not_locked(ch.user_id)  # a locked user is refused even with a correct code
     secret = open_secret(user.mfa_secret_sealed) if user and user.mfa_secret_sealed else None
-    step = _totp_step(secret, body.code.strip(), user.mfa_last_step) if secret else None
+    step = mfa.totp_step(secret, body.code.strip(), user.mfa_last_step) if secret else None
     if step is None:
         ch.attempts += 1
+        mfa.record_failure(ch.user_id)
         await db.commit()
         raise MFAInvalid()
 
+    mfa.clear_failures(user.id)
     user.mfa_last_step = step
     await db.delete(ch)
     device = Device(name=ch.device_name, platform=ch.platform, app_version=ch.app_version, ip=device_from(request).ip)
