@@ -1,5 +1,6 @@
 """Settings come from environment variables prefixed with LOKEY_ (or a .env file)."""
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -9,7 +10,8 @@ class Settings(BaseSettings):
     """No secret has a default: they come from the environment / .env only (see scripts/init-env.sh)."""
     model_config = SettingsConfigDict(env_prefix="LOKEY_", env_file=".env", extra="ignore")
 
-    env: str = "dev"  # "dev" | "test" | "prod"
+    # Fail closed: no LOKEY_ENV means prod (no /docs, no test purchases); a typo like "production" is an error.
+    env: Literal["dev", "test", "prod"] = "prod"
     database_url: str  # LOKEY_DATABASE_URL, contains the DB password
 
     # Server-side secret: encrypts TOTP secrets at rest. Random, 32+ chars, private.
@@ -38,7 +40,7 @@ class Settings(BaseSettings):
     max_json_body_bytes: int = 12_000_000
 
     # Billing: accept purchases without a verified App Store transaction (StoreKit isn't wired in the app yet)
-    allow_test_purchases: bool | None = None  # default: True outside prod
+    allow_test_purchases: bool | None = None  # default: True only in dev/test; refused in prod
 
     @model_validator(mode="after")
     def _check(self) -> "Settings":
@@ -47,7 +49,9 @@ class Settings(BaseSettings):
         if len(self.secret_key) < 32:
             raise ValueError("LOKEY_SECRET_KEY must be a random value of 32+ chars")
         if self.allow_test_purchases is None:
-            self.allow_test_purchases = self.env != "prod"
+            self.allow_test_purchases = self.env in ("dev", "test")
+        elif self.allow_test_purchases and self.env == "prod":
+            raise ValueError("LOKEY_ALLOW_TEST_PURCHASES cannot be enabled when LOKEY_ENV=prod")
         return self
 
     @property
