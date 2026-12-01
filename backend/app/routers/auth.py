@@ -32,7 +32,8 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 USERNAME_RE = re.compile(r"^[\w.\-]{3,32}$")  # \w is Unicode: Cyrillic names are fine
 MIN_PASSWORD = 8  # same as the app (AuthView.validate)
 
-LOGIN_FAILS, LOGIN_FAIL_WINDOW = 10, 15 * 60
+LOGIN_FAILS, LOGIN_FAIL_WINDOW = 10, 15 * 60  # wrong passwords per (account, IP)
+LOGIN_FAILS_ANY_IP, LOGIN_FAILS_ANY_IP_WINDOW = 100, 60 * 60  # per account from all IPs together
 IP_LOGINS, IP_LOGIN_WINDOW = 60, 5 * 60
 REGISTERS, REGISTER_WINDOW = 30, 10 * 60
 RESETS, RESET_WINDOW = 5, 60 * 60
@@ -98,14 +99,19 @@ async def login(body: LoginRequest, request: Request, db: DB):
     ident = body.identifier.strip()
     if not ident or not body.password:
         raise ValidationFailed("Введите логин и пароль")
-    fail_key = f"login-fail:{ident.lower()}"
+    # B-04: the strict limit is per (account, IP), so a stranger can't lock the owner out by failing from
+    # their own address. A looser per-account cap still stops guessing spread over many IPs.
+    fail_key = f"login-fail:{ident.lower()}:{device.ip}"
+    any_ip_key = f"login-fail-any:{ident.lower()}"
     limiter.check(fail_key, LOGIN_FAILS, LOGIN_FAIL_WINDOW)
+    limiter.check(any_ip_key, LOGIN_FAILS_ANY_IP, LOGIN_FAILS_ANY_IP_WINDOW)
     limiter.hit(f"login-ip:{device.ip}", IP_LOGINS, IP_LOGIN_WINDOW)
 
     user = (await db.execute(select(User).where(
         or_(func.lower(User.email) == ident.lower(), func.lower(User.username) == ident.lower())))).scalar_one_or_none()
     if not await verify_password(user.password_hash if user else None, body.password):
         limiter.add(fail_key)
+        limiter.add(any_ip_key)
         if user is not None:
             audit.record(db, user.id, "loginFailed", device_name=device.name, ip_hint=ip_hint(device.ip))
             await db.commit()
@@ -161,12 +167,21 @@ async def refresh(body: RefreshRequest, request: Request, db: DB):
     h = token_hash(body.refresh_token)
     sess = (await db.execute(
         select(AuthSession).where(AuthSession.refresh_hash == h).with_for_update())).scalar_one_or_none()
-    if sess is None:
-        # An already-rotated token came back: it was probably stolen. Kill that session.
-        await db.execute(delete(AuthSession).where(AuthSession.prev_refresh_hash == h))
-        await db.commit()
-        raise Unauthorized()
     now = utcnow()
+    retry = False
+    if sess is None:
+        prev = (await db.execute(
+            select(AuthSession).where(AuthSession.prev_refresh_hash == h).with_for_update())).scalar_one_or_none()
+        grace = timedelta(seconds=get_settings().refresh_retry_grace_seconds)
+        if prev is not None and prev.prev_refresh_at is not None and now - prev.prev_refresh_at <= grace:
+            # B-09: the previous token came back moments after rotation: most likely the response was lost
+            # and the app is retrying. Rotate again from the same predecessor instead of killing the session.
+            sess, retry = prev, True
+        else:
+            # An already-rotated token came back late: it was probably stolen. Kill that session.
+            await db.execute(delete(AuthSession).where(AuthSession.prev_refresh_hash == h))
+            await db.commit()
+            raise Unauthorized()
     if sess.refresh_expires_at <= now:
         await db.delete(sess)
         await db.commit()
@@ -174,7 +189,8 @@ async def refresh(body: RefreshRequest, request: Request, db: DB):
 
     s = get_settings()
     access, new_refresh = new_token(), new_token()
-    sess.prev_refresh_hash = sess.refresh_hash
+    if not retry:  # a retry keeps the original predecessor and its timestamp, so the grace window never grows
+        sess.prev_refresh_hash, sess.prev_refresh_at = sess.refresh_hash, now
     sess.refresh_hash = token_hash(new_refresh)
     sess.access_hash = token_hash(access)
     sess.access_expires_at = now + timedelta(seconds=s.access_token_ttl_seconds)

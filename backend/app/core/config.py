@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     access_token_ttl_seconds: int = 3600  # contract: access token lives ~1 h
     refresh_token_ttl_days: int = 30
     mfa_challenge_ttl_seconds: int = 300
+    # A just-rotated refresh token presented again within this time is treated as a retry after a lost
+    # response (not theft). Longer = friendlier to bad networks, but a bigger window for a stolen token.
+    refresh_retry_grace_seconds: int = 30
 
     # Storage
     blob_dir: str = "./data/blobs"

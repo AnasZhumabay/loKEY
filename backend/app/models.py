@@ -62,6 +62,7 @@ class AuthSession(Base):
     access_expires_at: Mapped[datetime] = mapped_column(TS)
     refresh_hash: Mapped[str] = mapped_column(String(64), unique=True)
     prev_refresh_hash: Mapped[str | None] = mapped_column(String(64), index=True)  # reuse detection
+    prev_refresh_at: Mapped[datetime | None] = mapped_column(TS)  # when prev_refresh_hash was rotated out
     refresh_expires_at: Mapped[datetime] = mapped_column(TS)
     device_name: Mapped[str] = mapped_column(String(128))
     platform: Mapped[str] = mapped_column(String(32))

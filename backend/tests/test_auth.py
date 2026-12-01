@@ -60,7 +60,21 @@ async def test_bruteforce_is_rate_limited(client, register):
     assert r.status_code == 429 and r.json()["retry_after_seconds"] > 0 and "retry-after" in r.headers
 
 
-async def test_refresh_rotates_and_detects_reuse(client, register):
+@pytest.fixture
+def auth_time(monkeypatch):
+    """Shiftable clock for the auth router (refresh grace window)."""
+    class T:
+        offset = timedelta(0)
+
+        def advance(self, seconds):
+            self.offset += timedelta(seconds=seconds)
+    t = T()
+    real = datetime.now
+    monkeypatch.setattr("app.routers.auth.utcnow", lambda: real(UTC).replace(microsecond=0) + t.offset)
+    return t
+
+
+async def test_refresh_rotates_and_detects_reuse(client, register, auth_time, settings):
     u = await register()
     old = u.session
     r = await client.post("/v1/auth/refresh", json={"refresh_token": old["refresh_token"]})
@@ -69,9 +83,65 @@ async def test_refresh_rotates_and_detects_reuse(client, register):
     assert new["refresh_token"] != old["refresh_token"] and new["access_token"] != old["access_token"]
     assert (await client.get("/v1/account", headers=bearer(old["access_token"]))).status_code == 401
     assert (await client.get("/v1/account", headers=bearer(new["access_token"]))).status_code == 200
-    # The old refresh token comes back (stolen copy): the whole session dies.
+    # The old refresh token comes back long after rotation (stolen copy): the whole session dies.
+    auth_time.advance(settings.refresh_retry_grace_seconds + 1)
     assert (await client.post("/v1/auth/refresh", json={"refresh_token": old["refresh_token"]})).status_code == 401
     assert (await client.get("/v1/account", headers=bearer(new["access_token"]))).status_code == 401
+
+
+async def test_refresh_retry_after_lost_response_is_not_theft(client, register, auth_time, settings):
+    """B-09: the app never saw the reply to the first refresh and sends the same token again."""
+    u = await register()
+    old = u.session
+    first = (await client.post("/v1/auth/refresh", json={"refresh_token": old["refresh_token"]})).json()  # lost
+    auth_time.advance(5)
+    retry = await client.post("/v1/auth/refresh", json={"refresh_token": old["refresh_token"]})
+    assert retry.status_code == 200
+    second = retry.json()
+    assert second["refresh_token"] not in (old["refresh_token"], first["refresh_token"])
+    assert (await client.get("/v1/account", headers=bearer(second["access_token"]))).status_code == 200
+    # The tokens from the lost reply are dead, but their reuse is not treated as an attack on the session.
+    assert (await client.post("/v1/auth/refresh", json={"refresh_token": first["refresh_token"]})).status_code == 401
+    assert (await client.get("/v1/account", headers=bearer(second["access_token"]))).status_code == 200
+    # The grace window is measured from the original rotation, retries do not extend it.
+    auth_time.advance(settings.refresh_retry_grace_seconds)
+    assert (await client.post("/v1/auth/refresh", json={"refresh_token": old["refresh_token"]})).status_code == 401
+    assert (await client.get("/v1/account", headers=bearer(second["access_token"]))).status_code == 401
+    assert (await client.post("/v1/auth/refresh", json={"refresh_token": second["refresh_token"]})).status_code == 401
+
+
+async def test_strangers_failed_logins_do_not_lock_the_owner_out(client, register):
+    """B-04: the strict limit is per (account, IP): failing from another address leaves the owner's IP alone."""
+    import httpx
+
+    from app.main import create_app
+    u = await register()
+    stranger = httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(), client=("203.0.113.9", 5555)),
+                                 base_url="http://test")
+    async with stranger:
+        for _ in range(10):
+            await stranger.post("/v1/auth/login", json={"identifier": u.username, "password": "bad-guess!"})
+        locked = await stranger.post("/v1/auth/login", json={"identifier": u.username, "password": u.password})
+        assert locked.status_code == 429  # the stranger's own address is locked
+    ok = await client.post("/v1/auth/login", json={"identifier": u.username, "password": u.password})
+    assert ok.status_code == 200 and "session" in ok.json()
+
+
+async def test_guessing_spread_over_many_ips_hits_the_account_cap(client, register, monkeypatch):
+    import httpx
+
+    from app.main import create_app
+    from app.routers import auth as auth_router
+    monkeypatch.setattr(auth_router, "LOGIN_FAILS_ANY_IP", 6)
+    u = await register()
+    app = create_app()
+    for i in range(6):  # each address stays well under its own limit
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, client=(f"198.51.100.{i}", 1)),
+                                     base_url="http://test") as c:
+            assert (await c.post("/v1/auth/login", json={"identifier": u.username, "password": "no-no-no!"})
+                    ).status_code == 401
+    r = await client.post("/v1/auth/login", json={"identifier": u.username, "password": u.password})
+    assert r.status_code == 429
 
 
 async def test_expired_access_token_is_401(client, register, settings):
