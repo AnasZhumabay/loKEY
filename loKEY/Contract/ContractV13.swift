@@ -31,12 +31,23 @@ struct CaseInviteDTO: Codable, Equatable, Sendable, Identifiable {
 /// Общий кейс: у каждого участника свой «обёрнутый» ключ кейса (оборачивается публичным ключом участника).
 protocol SharedCaseAPI: Sendable {
     func invite(caseId: String, inviteeUserId: String, wrappedKeyForInvitee: Data, role: SharedRole) async throws
+    /// 1.4.0 (добавление): то же, плюс `case_name_ciphertext` (имя/иконка/keyCheck, зашифрованные ключом кейса, см. SharedCaseName).
+    /// У реализаций без этого метода работает вариант по умолчанию: имя не передаётся.
+    func invite(caseId: String, inviteeUserId: String, wrappedKeyForInvitee: Data, role: SharedRole,
+                caseNameCiphertext: Data?) async throws
     func listMembers(caseId: String) async throws -> [CaseMemberDTO]
     func accept(inviteId: String) async throws -> CaseMemberDTO
     func revoke(caseId: String, userId: String) async throws
     /// Ключ кейса, обёрнутый для текущего пользователя; nil — нет доступа/ещё не принято.
     func fetchWrappedKey(caseId: String) async throws -> Data?
     func listInvites() async throws -> [CaseInviteDTO]
+}
+
+extension SharedCaseAPI {
+    func invite(caseId: String, inviteeUserId: String, wrappedKeyForInvitee: Data, role: SharedRole,
+                caseNameCiphertext: Data?) async throws {
+        try await invite(caseId: caseId, inviteeUserId: inviteeUserId, wrappedKeyForInvitee: wrappedKeyForInvitee, role: role)
+    }
 }
 
 // MARK: - Бэкап на сервере

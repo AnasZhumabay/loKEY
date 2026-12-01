@@ -56,6 +56,25 @@ final class SharedCaseServiceImpl: SharedCaseService, @unchecked Sendable {
     }
     private func pendingAccount(_ caseId: String) -> String { "shared.pending.\(caseId)" }
 
+    /// nil: имя получить не удалось, приглашение уйдёт без него, у участника будет нейтральное имя (безопасно, не блокирует).
+    private func caseNameBlob(caseId: String, secret: Data) async -> Data? {
+        guard let c = (try? await repo.listCases())?.first(where: { $0.id == caseId }) else { return nil }
+        let ck = CryptoService.caseKey(fromSecret: secret)
+        let value = SharedCaseName(name: c.name, icon: c.icon, keyCheck: CryptoService.keyCheck(for: ck))
+        return try? SharedCaseNameBlob.seal(value, secret: secret, caseId: caseId)
+    }
+
+    /// Заголовок участника из приглашения. Есть blob: сверяем его с ключом (подмена даёт `.wrongKey`).
+    /// Нет blob (приглашение от старой версии): нейтральное имя; сам секрет уже проверен тегом GCM обёртки.
+    private func localHeader(for inv: CaseInviteDTO, secret: Data) throws -> CaseHeader {
+        let keyCheck = CryptoService.keyCheck(for: CryptoService.caseKey(fromSecret: secret))
+        guard let blob = inv.caseNameCiphertext else {
+            return CaseHeader(name: "Общий кейс", icon: .key, level: .standard, favorite: false, keyCheck: keyCheck)
+        }
+        let n = try SharedCaseNameBlob.open(blob, secret: secret, caseId: inv.caseId)
+        return CaseHeader(name: n.name, icon: n.icon, level: .standard, favorite: false, keyCheck: n.keyCheck)
+    }
+
     // MARK: Протокол
     func members(caseId: String) async throws -> [SharedMember] {
         if await repo.isDecoy { return [] }
@@ -81,7 +100,10 @@ final class SharedCaseServiceImpl: SharedCaseService, @unchecked Sendable {
         let secret: Data = try await mapped { try KeyFormat.parse(try await repo.exportKey(caseID: caseId).keyString) }
         let wrapped = try SharedCaseWrap.wrap(secret: secret, sharedSecret: try await dh(with: contactId),
                                               caseId: caseId, inviter: me, invitee: contactId)
-        try await mapped { try await api.invite(caseId: caseId, inviteeUserId: contactId, wrappedKeyForInvitee: wrapped, role: role) }
+        // Имя и иконка для приглашённого: шифруются КЛЮЧОМ КЕЙСА (сервер их не видит), см. SharedCaseName.swift.
+        let nameBlob: Data? = await caseNameBlob(caseId: caseId, secret: secret)
+        try await mapped { try await api.invite(caseId: caseId, inviteeUserId: contactId, wrappedKeyForInvitee: wrapped, role: role,
+                                                caseNameCiphertext: nameBlob) }
         mark(caseId, shared: true)
     }
 
@@ -108,10 +130,12 @@ final class SharedCaseServiceImpl: SharedCaseService, @unchecked Sendable {
            (try? await repo.listCases())?.contains(where: { $0.id == inv.caseId }) == true { throw SharedCaseError.inviteMalformed }
         _ = try await mapped { try await api.accept(inviteId: inviteId) }
         let secret: Data
+        let header: CaseHeader
         do {
             guard let blob = try await mapped({ try await api.fetchWrappedKey(caseId: inv.caseId) }) else { throw SharedCaseError.inviteMalformed }
             secret = try SharedCaseWrap.unwrap(blob, sharedSecret: try await dh(with: inv.fromUserId),
                                                caseId: inv.caseId, inviter: inv.fromUserId, invitee: me)
+            header = try localHeader(for: inv, secret: secret)
         } catch {
             // Ключ не подошёл: откатываем участие, чтобы не висеть «участником» без доступа.
             try? await api.revoke(caseId: inv.caseId, userId: me)
@@ -119,7 +143,7 @@ final class SharedCaseServiceImpl: SharedCaseService, @unchecked Sendable {
         }
         var joined = strings(Self.joinedKey); joined.insert(inv.caseId); setStrings(joined, Self.joinedKey)
         mark(inv.caseId, shared: true)
-        do { try await repo.unlockSharedCase(id: inv.caseId, secret: secret) }
+        do { try await repo.adoptSharedCase(id: inv.caseId, secret: secret, header: header) }
         catch {
             // Запись кейса ещё не доступна этому устройству (нужен бэкенд): храним секрет в связке ключей для повторной попытки.
             try? keys.write(secret, account: pendingAccount(inv.caseId))
@@ -148,7 +172,7 @@ final class SharedCaseServiceImpl: SharedCaseService, @unchecked Sendable {
         keys.delete(pendingAccount(caseId))
         var joined = strings(Self.joinedKey); joined.remove(caseId); setStrings(joined, Self.joinedKey)
         mark(caseId, shared: false)
-        await repo.lockCase(id: caseId)
+        await repo.forgetSharedCase(id: caseId)   // удаляет локальный заголовок и закрывает кейс
     }
 
     func joinedCaseIds() async -> [String] { if await repo.isDecoy { return [] }; return Array(strings(Self.joinedKey)).sorted() }

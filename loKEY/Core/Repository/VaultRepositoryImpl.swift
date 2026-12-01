@@ -83,8 +83,15 @@ actor VaultRepositoryImpl: VaultRepository {
     }
     private func header(of r: CaseRecordDTO) async throws -> CaseHeader? {
         let vk = try await vaultKey()
-        guard let d = try? CryptoService.open(r.sealedHeader, key: vk), let h = try? unjson(CaseHeader.self, d) else { return nil }
-        return h
+        if let d = try? CryptoService.open(r.sealedHeader, key: vk), let h = try? unjson(CaseHeader.self, d) { return h }
+        // Общий кейс: заголовок владельца запечатан ключом ЕГО устройства. Участник берёт свой локальный (см. adoptSharedCase).
+        return sharedHeader(r.id)
+    }
+
+    // MARK: Заголовки общих кейсов (у участника; P0 в Docs/CRYPTO.md)
+    private static func sharedHeaderAccount(_ id: String) -> String { "shared.header.\(id)" }
+    private func sharedHeader(_ id: String) -> CaseHeader? {
+        keys.read(Self.sharedHeaderAccount(id)).flatMap { try? unjson(CaseHeader.self, $0) }
     }
     private func vaultCase(_ r: CaseRecordDTO, _ h: CaseHeader?) -> VaultCase {
         VaultCase(id: r.id, name: h?.name ?? "Кейс с другого устройства", icon: h?.icon ?? .key, level: h?.level ?? .standard,
@@ -250,6 +257,15 @@ actor VaultRepositoryImpl: VaultRepository {
 
     func updateCase(id: String, name: String?, icon: CaseIcon?, level: SecurityLevel?, favorite: Bool?) async throws -> VaultCase {
         if let d = decoy { return try d.updateCase(id: id, name: name, icon: icon, level: level, favorite: favorite) }
+        if var local = sharedHeader(id) {
+            // Участник общего кейса: сервер не даёт менять чужой заголовок (403), поэтому правим только свой локальный.
+            guard name == nil, icon == nil, level == nil else { throw VaultError.server("Изменить общий кейс может только владелец") }
+            if let favorite { local.favorite = favorite }
+            try? keys.write(try json(local), account: Self.sharedHeaderAccount(id))
+            headers[id] = local; names[id] = local
+            let current = try await record(id)
+            return vaultCase(current, local)
+        }
         var rec = try await record(id, fresh: true)
         guard var h = headers[id] else { throw VaultError.server("Кейс создан на другом устройстве") }
         if let name {
@@ -346,6 +362,24 @@ actor VaultRepositoryImpl: VaultRepository {
         unlocked[id] = ck
         keys.migrateCaseSecret(secret, caseID: id, to: secretPolicy)
         await fireAudit(.caseUnlocked, id)
+    }
+
+    func adoptSharedCase(id: String, secret: Data, header: CaseHeader) async throws {
+        if decoy != nil { throw VaultError.server("Недоступно") }
+        let ck = CryptoService.caseKey(fromSecret: secret)
+        // Заголовок пришёл из приглашения и уже сверен с ключом, но проверяем ещё раз: в хранилище попадает только согласованное.
+        guard secret.count == KeyFormat.secretLength, CryptoService.keyCheck(for: ck) == header.keyCheck else {
+            throw VaultError.wrongKey(attemptsLeft: Self.maxAttempts)
+        }
+        do { try keys.write(try json(header), account: Self.sharedHeaderAccount(id)) }
+        catch { throw VaultError.server("Не удалось сохранить заголовок в связке ключей") }
+        headers[id] = header; names[id] = header
+        try await unlockSharedCase(id: id, secret: secret)
+    }
+
+    func forgetSharedCase(id: String) async {
+        keys.delete(Self.sharedHeaderAccount(id))
+        unlocked[id] = nil; headers[id] = nil; names[id] = nil
     }
 
     /// Стирает ЛОКАЛЬНЫЕ следы кейса: секрет в Keychain, расшифрованные данные в памяти, индекс файлов.

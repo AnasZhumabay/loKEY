@@ -33,6 +33,11 @@ actor DemoSharedCaseAPI: SharedCaseAPI {
     func invite(caseId: String, inviteeUserId: String, wrappedKeyForInvitee: Data, role: SharedRole) async throws {
         try await base.invite(caseId: caseId, inviteeUserId: inviteeUserId, wrappedKeyForInvitee: wrappedKeyForInvitee, role: role)
     }
+    func invite(caseId: String, inviteeUserId: String, wrappedKeyForInvitee: Data, role: SharedRole,
+                caseNameCiphertext: Data?) async throws {
+        try await base.invite(caseId: caseId, inviteeUserId: inviteeUserId, wrappedKeyForInvitee: wrappedKeyForInvitee, role: role,
+                              caseNameCiphertext: caseNameCiphertext)
+    }
     func listMembers(caseId: String) async throws -> [CaseMemberDTO] {
         guard caseId == Self.caseId else { return try await base.listMembers(caseId: caseId) }
         let me = await meProvider()

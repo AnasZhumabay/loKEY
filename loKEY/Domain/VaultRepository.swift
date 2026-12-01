@@ -98,10 +98,17 @@ protocol VaultRepository: Sendable {
     var isDecoy: Bool { get async }
     /// Открыть кейс секретом из приглашения общего кейса. НЕ считается попыткой подбора (счётчик/стирание не затрагиваются).
     func unlockSharedCase(id: String, secret: Data) async throws
+    /// Участник общего кейса: сохранить СВОЙ локальный заголовок (имя/иконка из приглашения) и открыть кейс секретом.
+    /// Заголовок владельца участник прочитать не может (он запечатан ключом устройства владельца). P0 в Docs/CRYPTO.md.
+    func adoptSharedCase(id: String, secret: Data, header: CaseHeader) async throws
+    /// Участник вышел или потерял доступ: удалить локальный заголовок общего кейса.
+    func forgetSharedCase(id: String) async
 }
 
 extension VaultRepository {
     var isDecoy: Bool { get async { false } }
+    func adoptSharedCase(id: String, secret: Data, header: CaseHeader) async throws { try await unlockSharedCase(id: id, secret: secret) }
+    func forgetSharedCase(id: String) async {}
     func unlockSharedCase(id: String, secret: Data) async throws { try await unlockCase(id: id, method: .keyString(KeyFormat.format(secret))) }
     func addFile(caseID: String, name: String, kind: FileKind, data: Data, note: String?,
                  progress: @escaping @Sendable (UploadProgress) -> Void) async throws -> VaultFile {

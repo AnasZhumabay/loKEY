@@ -96,6 +96,8 @@
 
 ### P0. Участник общего кейса не может открыть кейс — **блокер**
 
+> **Статус: реализовано в ветке `security-crypto`, ожидает прогона `⌘U` и проверки на живом сервере.** Код: `Core/Shared/SharedCaseName.swift`, `VaultRepositoryImpl.adoptSharedCase`, `SharedCaseServiceImpl.accept/invite`; тесты: `SharedCaseNameTests`. Описание ниже оставлено как постановка задачи.
+
 **Проблема (факт).** `sealed_header` шифруется ключом `vault.key` владельца (`VaultRepositoryImpl.swift:239`), а этот
 ключ случаен и живёт только на устройстве владельца. Участник получает кейс от сервера (`GET /v1/cases` отдаёт общие
 кейсы активным участникам), но `header(of:)` возвращает `nil`, и `unlockSharedCase` бросает

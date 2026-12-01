@@ -12,10 +12,15 @@ actor MockSharedCaseAPI: SharedCaseAPI {
     init(meProvider: @escaping @Sendable () async -> String) { self.meProvider = meProvider }
 
     func invite(caseId: String, inviteeUserId: String, wrappedKeyForInvitee: Data, role: SharedRole) async throws {
+        try await invite(caseId: caseId, inviteeUserId: inviteeUserId, wrappedKeyForInvitee: wrappedKeyForInvitee, role: role,
+                         caseNameCiphertext: nil)
+    }
+    func invite(caseId: String, inviteeUserId: String, wrappedKeyForInvitee: Data, role: SharedRole,
+                caseNameCiphertext: Data?) async throws {
         guard !inviteeUserId.isEmpty, !wrappedKeyForInvitee.isEmpty else { throw APIError.validation("Пустой получатель или ключ") }
         let me = await meProvider()
         let id = UUID().uuidString.lowercased()
-        invites.append(CaseInviteDTO(id: id, caseId: caseId, caseNameCiphertext: nil, fromUserId: me, createdAt: Date()))
+        invites.append(CaseInviteDTO(id: id, caseId: caseId, caseNameCiphertext: caseNameCiphertext, fromUserId: me, createdAt: Date()))
         inviteMeta[id] = (inviteeUserId, role, wrappedKeyForInvitee)
         var list = members[caseId] ?? [CaseMemberDTO(userId: me, displayName: "Я", role: .owner, status: .active, joinedAt: Date())]
         list.append(CaseMemberDTO(userId: inviteeUserId, displayName: inviteeUserId, role: role, status: .invited, joinedAt: nil))
