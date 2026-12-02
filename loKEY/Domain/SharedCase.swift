@@ -26,6 +26,8 @@ struct SharedInvite: Identifiable, Equatable, Sendable {
 enum SharedCaseError: Error, LocalizedError, Equatable, Sendable {
     case notReady, notOwner, invalidRole, notAContact, keyAgreementUnavailable
     case alreadyMember, inviteMalformed, wrongKey, notImplemented, server(String)
+    /// Обёртка ключа старее той, что это устройство уже видело: сервер подсунул прежний ключ (откат после смены ключа).
+    case keyRollback
     var errorDescription: String? {
         switch self {
         case .notReady: return "Чат ещё настраивается. Попробуйте через секунду."
@@ -36,6 +38,7 @@ enum SharedCaseError: Error, LocalizedError, Equatable, Sendable {
         case .alreadyMember: return "Этот человек уже участник кейса."
         case .inviteMalformed: return "Приглашение повреждено или адресовано не вам."
         case .wrongKey: return "Ключ не подошёл: приглашение от другого человека или подменено."
+        case .keyRollback: return "Сервер вернул устаревший ключ кейса. Ключ не заменён. Попросите владельца проверить кейс или пригласить вас заново."
         case .notImplemented: return "Пока не реализовано."
         case .server(let m): return m
         }
