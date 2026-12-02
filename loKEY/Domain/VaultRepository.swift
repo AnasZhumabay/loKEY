@@ -103,6 +103,10 @@ protocol VaultRepository: Sendable {
     func adoptSharedCase(id: String, secret: Data, header: CaseHeader) async throws
     /// Участник вышел или потерял доступ: удалить локальный заголовок общего кейса.
     func forgetSharedCase(id: String) async
+    /// Участник: владелец сменил ключ кейса (P1). Сохраняет новый секрет и обновляет локальный keyCheck. Кейс сам НЕ открывается
+    /// (Face ID не обходится); если он уже открыт, ключ в памяти заменяется. Возвращает false, если секрет тот же (ничего не изменилось).
+    /// Попыткой подбора не считается. Бросает, если кейс не общий на этом устройстве.
+    func updateSharedCaseKey(id: String, secret: Data) async throws -> Bool
 
     // MARK: Смена ключа кейса (P1, Docs/CRYPTO_P1_DESIGN.md)
     /// Только владелец. Фазы `files` и `header`: все файлы (и корзина) перешифровываются новым ключом под новыми id, старые удаляются
@@ -123,6 +127,7 @@ struct KeyRotationHandoff: Equatable, Sendable {
 }
 
 extension VaultRepository {
+    func updateSharedCaseKey(id: String, secret: Data) async throws -> Bool { throw VaultError.server("Недоступно") }
     func rotateCaseKey(caseID: String) async throws -> KeyRotationHandoff { throw VaultError.server("Недоступно") }
     func finishKeyRotation(caseID: String) async throws { throw VaultError.server("Недоступно") }
     func hasPendingKeyRotation(caseID: String) async -> Bool { false }

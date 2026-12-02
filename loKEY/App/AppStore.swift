@@ -152,6 +152,7 @@ final class AppStore {
                 cases = await repo.cachedCases(for: snap)
             }
             await configureChat(acc)
+            await sharedCases.refreshJoinedKeys()   // P1: владелец мог сменить ключ общего кейса, пока меня не было
             await refreshCases()
         } else {
             phase = Prefs.onboardingDone ? .signedOut : .onboarding
@@ -182,6 +183,7 @@ final class AppStore {
         Prefs.onboardingDone = true
         phase = .signedIn
         await configureChat(acc)
+        await sharedCases.refreshJoinedKeys()   // P1: владелец мог сменить ключ общего кейса, пока меня не было
         await refreshCases()
         noteActivity()
     }

@@ -71,10 +71,16 @@ protocol SharedCaseService: Sendable {
     /// Только владелец. Смена ключа кейса после отзыва (P1): файлы перешифровываются, оставшимся участникам рассылаются новые обёртки.
     /// Возвращает новый ключ и 12 слов: их надо показать владельцу. После сбоя можно вызвать повторно, ротация продолжится.
     @discardableResult func rotateKeyAfterRevoke(caseId: String) async throws -> KeyRotationHandoff
+    /// Участник: проверить, не сменил ли владелец ключ кейса, и принять новый (P1). true — ключ обновлён. Кейс сам не открывается.
+    @discardableResult func refreshSharedKey(caseId: String) async throws -> Bool
+    /// То же для всех кейсов, в которые я принят. Ошибки по отдельным кейсам не прерывают остальные.
+    func refreshJoinedKeys() async
 }
 
 extension SharedCaseService {
     func rotateKeyAfterRevoke(caseId: String) async throws -> KeyRotationHandoff { throw SharedCaseError.notImplemented }
+    func refreshSharedKey(caseId: String) async throws -> Bool { false }
+    func refreshJoinedKeys() async {}
 }
 
 /// Шов к слою чата: общий секрет X25519 между моей личностью и публичным ключом контакта (32 байта, одинаков у обоих).

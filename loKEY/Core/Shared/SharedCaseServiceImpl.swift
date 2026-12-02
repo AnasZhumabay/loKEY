@@ -182,6 +182,30 @@ final class SharedCaseServiceImpl: SharedCaseService, @unchecked Sendable {
         return shared.contains(caseId)
     }
 
+    /// Клиент участника (P1). Владелец при смене ключа заново обернул секрет для каждого участника (`POST /invites` обновляет обёртку
+    /// на месте). Забираем свою обёртку, разворачиваем общим секретом с владельцем и, если секрет новый, сохраняем его.
+    /// Обёртку мог сделать только владелец (так на сервере), поэтому `inviter` в AAD — владелец. Подделать её сервер не может;
+    /// подсунуть старую обёртку (откат) может, но это даст лишь недоступность файлов, не утечку (см. Docs/CRYPTO_P1_DESIGN.md).
+    @discardableResult
+    func refreshSharedKey(caseId: String) async throws -> Bool {
+        if await repo.isDecoy { return false }
+        guard strings(Self.joinedKey).contains(caseId) else { return false }
+        let me = try await myID()
+        let list = try await mapped { try await api.listMembers(caseId: caseId) }
+        guard let mine = list.first(where: { $0.userId == me }), mine.status == .active,
+              let owner = list.first(where: { $0.role == .owner }), owner.userId != me else { return false }
+        guard let blob = try await mapped({ try await api.fetchWrappedKey(caseId: caseId) }) else { return false }
+        let secret: Data
+        let shared = try await dh(with: owner.userId)
+        do { secret = try SharedCaseWrap.unwrap(blob, sharedSecret: shared, caseId: caseId, inviter: owner.userId, invitee: me) }
+        catch { throw SharedCaseError.wrongKey }
+        return try await mapped { try await repo.updateSharedCaseKey(id: caseId, secret: secret) }
+    }
+
+    func refreshJoinedKeys() async {
+        for id in await joinedCaseIds() { _ = try? await refreshSharedKey(caseId: id) }
+    }
+
     /// P1 (Docs/CRYPTO_P1_DESIGN.md). Порядок: репозиторий перешифровывает файлы и заголовок (фазы files, header), потом каждому
     /// оставшемуся участнику (активному и приглашённому) уходит новая обёртка и новое имя, и только после этого ключ в Keychain
     /// заменяется (commit). Если хоть одному участнику передать ключ не удалось, commit не выполняется: повторный вызов продолжит

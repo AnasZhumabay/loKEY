@@ -380,6 +380,26 @@ actor VaultRepositoryImpl: VaultRepository {
         try await unlockSharedCase(id: id, secret: secret)
     }
 
+    func updateSharedCaseKey(id: String, secret: Data) async throws -> Bool {
+        if decoy != nil { throw VaultError.server("Недоступно") }
+        guard var h = sharedHeader(id) else { throw VaultError.server("Это не общий кейс на этом устройстве") }
+        guard secret.count == KeyFormat.secretLength else { throw VaultError.wrongKey(attemptsLeft: Self.maxAttempts) }
+        let ck = CryptoService.caseKey(fromSecret: secret)
+        let check = CryptoService.keyCheck(for: ck)
+        if check == h.keyCheck { return false }
+        h.keyCheck = check
+        // Сначала секрет, потом заголовок: при сбое между ними локально остаётся пара «старый заголовок, новый секрет»,
+        // и следующая проверка (обёртка на сервере та же) доведёт обновление до конца.
+        do { try keys.setCaseSecret(secret, caseID: id, policy: secretPolicy) }
+        catch { throw VaultError.server("Не удалось сохранить новый ключ в связке ключей") }
+        do { try keys.write(try json(h), account: Self.sharedHeaderAccount(id)) }
+        catch { throw VaultError.server("Не удалось сохранить заголовок в связке ключей") }
+        headers[id] = h; names[id] = h
+        if unlocked[id] != nil { unlocked[id] = ck }
+        fileIndex = fileIndex.filter { $0.value.caseId != id }
+        return true
+    }
+
     func forgetSharedCase(id: String) async {
         keys.delete(Self.sharedHeaderAccount(id))
         unlocked[id] = nil; headers[id] = nil; names[id] = nil
