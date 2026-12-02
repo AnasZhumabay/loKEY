@@ -139,6 +139,7 @@
 		A7A069EC3E67C8963597BF5A /* MFAVerifyRequest.json in Resources */ = {isa = PBXBuildFile; fileRef = 93EE5475266131E260FAF224 /* MFAVerifyRequest.json */; };
 		AAB0AEBDFE2706C0F3F4E944 /* PDFSigner.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBBD437ABFE5397CA35F6E85 /* PDFSigner.swift */; };
 		AB8E804B09D318DE5E886DA2 /* LiveBackendV13.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE19ABCAFAAF4CC7EAFB9DBF /* LiveBackendV13.swift */; };
+		ACB5F8CDB6F7CCC210780384 /* KeyEpochTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B31F1BB15B6B38BF5378C4FD /* KeyEpochTests.swift */; };
 		AF57E0D87BB90BE5C1504009 /* WelcomePage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AFF0F516757537CA4490E3F /* WelcomePage.swift */; };
 		AFD9C1C903473CD2E5034895 /* OnboardingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EB2E469CB949970122AE2E6 /* OnboardingUITests.swift */; };
 		B4473BBB3BA4B8367466B4BA /* SessionDTO.json in Resources */ = {isa = PBXBuildFile; fileRef = BB4A7CB94CFE19593C53E3C6 /* SessionDTO.json */; };
@@ -359,6 +360,7 @@
 		B095FABBECFC7E2BCA1B6971 /* ShareCaseSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareCaseSheet.swift; sourceTree = "<group>"; };
 		B0ADFD96A0A54C3DD7154A65 /* CaseMembersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaseMembersView.swift; sourceTree = "<group>"; };
 		B244B737E5CB334EC2C73C52 /* CaseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaseView.swift; sourceTree = "<group>"; };
+		B31F1BB15B6B38BF5378C4FD /* KeyEpochTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyEpochTests.swift; sourceTree = "<group>"; };
 		B3978E49A53C0456D8FCE4A4 /* ReminderServiceImpl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderServiceImpl.swift; sourceTree = "<group>"; };
 		B3A42B2332022F50D54D95F0 /* InboxStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxStore.swift; sourceTree = "<group>"; };
 		B40255C8649E216831CF2ED4 /* SeamsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeamsTests.swift; sourceTree = "<group>"; };
@@ -466,6 +468,7 @@
 				B66FD332922DA8AE8A5689EA /* EditorTests.swift */,
 				C1CB1B926D3F91CFA2D732CC /* EraseLocalDataTests.swift */,
 				08A0A3E07414D1ADF9D9222E /* KdfHardeningTests.swift */,
+				B31F1BB15B6B38BF5378C4FD /* KeyEpochTests.swift */,
 				CC6E7A9D653EFB3D4CA71660 /* KeyRotationParticipantTests.swift */,
 				DFCA9788521395B5201F3516 /* KeyRotationServiceTests.swift */,
 				648BA55CEA45E8EEB248AFA6 /* KeyRotationTests.swift */,
@@ -1364,6 +1367,7 @@
 				5B580444372D8C656B244F53 /* EditorTests.swift in Sources */,
 				0EA2160555C343E6CCEBFB61 /* EraseLocalDataTests.swift in Sources */,
 				E85383E2E8F3C6EEE94DBFA5 /* KdfHardeningTests.swift in Sources */,
+				ACB5F8CDB6F7CCC210780384 /* KeyEpochTests.swift in Sources */,
 				88F81FD3703B72C417AF7F96 /* KeyRotationParticipantTests.swift in Sources */,
 				145E8EE5069953231C814B56 /* KeyRotationServiceTests.swift in Sources */,
 				7129C2A1E4CDF59DEEF48DD2 /* KeyRotationTests.swift in Sources */,
