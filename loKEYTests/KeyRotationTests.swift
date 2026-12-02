@@ -186,7 +186,7 @@ final class KeyRotationTests: XCTestCase {
         for r in server {
             XCTAssertThrowsError(try CryptoService.openBound(r.sealedMetadata, key: oldKey, purpose: .metadata, caseId: id, fileId: r.id, allowLegacy: true))
         }
-        let names = try await repo.listFiles(caseID: id).map(.name)
+        let names = try await repo.listFiles(caseID: id).map { $0.name }
         XCTAssertTrue(names.contains("late.pdf"))
         _ = handoff
     }
