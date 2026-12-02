@@ -103,6 +103,29 @@ protocol VaultRepository: Sendable {
     func adoptSharedCase(id: String, secret: Data, header: CaseHeader) async throws
     /// Участник вышел или потерял доступ: удалить локальный заголовок общего кейса.
     func forgetSharedCase(id: String) async
+
+    // MARK: Смена ключа кейса (P1, Docs/CRYPTO_P1_DESIGN.md)
+    /// Только владелец. Фазы `files` и `header`: все файлы (и корзина) перешифровываются новым ключом под новыми id, старые удаляются
+    /// вместе с версиями, заголовок и 12 слов обновляются. Можно вызывать повторно после сбоя: продолжит по журналу в Keychain.
+    /// Возвращает новый секрет для рассылки участникам. Ключ в Keychain заменится только в `finishKeyRotation`.
+    func rotateCaseKey(caseID: String) async throws -> KeyRotationHandoff
+    /// Фаза `commit`: вызывать после того, как оставшимся участникам разосланы новые обёртки.
+    func finishKeyRotation(caseID: String) async throws
+    /// Есть незавершённая смена ключа (журнал в Keychain).
+    func hasPendingKeyRotation(caseID: String) async -> Bool
+}
+
+/// Результат `rotateCaseKey`: то, что нужно показать владельцу и разослать участникам.
+struct KeyRotationHandoff: Equatable, Sendable {
+    var newSecret: Data
+    var recoveryWords: [String]
+    var keyString: String
+}
+
+extension VaultRepository {
+    func rotateCaseKey(caseID: String) async throws -> KeyRotationHandoff { throw VaultError.server("Недоступно") }
+    func finishKeyRotation(caseID: String) async throws { throw VaultError.server("Недоступно") }
+    func hasPendingKeyRotation(caseID: String) async -> Bool { false }
 }
 
 extension VaultRepository {

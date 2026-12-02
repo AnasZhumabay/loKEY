@@ -52,6 +52,26 @@ final class RotationJournalTests: XCTestCase {
         try j.advance(to: .header)
     }
 
+    func testAddFilesDuringRotationGetPlannedOnceAndOnlyInFilesPhase() throws {
+        var j = try RotationJournal.begin(caseId: "c", oldSecret: old, newSecret: new, fileIds: ["a"], newID: counter())
+        try j.addFiles(["a", "late", "new-1"], newID: { "late-new" })   // "a" уже в плане, "new-1" это выданный новый id
+        XCTAssertEqual(Set(j.plan.keys), ["a", "late"])
+        XCTAssertEqual(j.pendingFiles, ["a", "late"])
+        try j.markDone(oldId: "a"); try j.markDone(oldId: "late")
+        try j.advance(to: .header)
+        XCTAssertThrowsError(try j.addFiles(["x"]))
+    }
+
+    func testRecoveryWordsSurviveSaveLoad() throws {
+        let keys = InMemoryKeyStore()
+        let vk = SymmetricKey(size: .bits256)
+        var j = try RotationJournal.begin(caseId: "c1", oldSecret: old, newSecret: new, fileIds: [])
+        j.recoveryWords = ["дом", "лес"]
+        let s = RotationJournalStore(keys: keys, vaultKey: vk)
+        try s.save(j)
+        XCTAssertEqual(try s.load(caseId: "c1")?.recoveryWords, ["дом", "лес"])
+    }
+
     func testReadSecretsNewFirst() throws {
         let j = try RotationJournal.begin(caseId: "c", oldSecret: old, newSecret: new, fileIds: [])
         XCTAssertEqual(j.readSecrets, [new, old])

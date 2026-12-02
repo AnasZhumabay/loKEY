@@ -30,6 +30,8 @@ struct RotationJournal: Codable, Equatable, Sendable {
     var plan: [String: String]
     /// Старые id, которые уже полностью заменены (новый файл загружен, старый удалён).
     var done: Set<String>
+    /// 12 слов нового восстановления: создаются в фазе `header` и должны дожить до показа пользователю даже при сбое.
+    var recoveryWords: [String]? = nil
 
     enum JournalError: Error, Equatable { case badSecretLength, sameSecret, backwardPhase, unknownFile }
 
@@ -48,6 +50,16 @@ struct RotationJournal: Codable, Equatable, Sendable {
     var filesFinished: Bool { pendingFiles.isEmpty }
 
     func newId(for oldId: String) -> String? { plan[oldId] }
+
+    /// Все id, которые журнал уже знает: старые и выданные новые.
+    var knownIds: Set<String> { Set(plan.keys).union(plan.values) }
+
+    /// Файл появился в кейсе во время ротации (его добавил редактор). Только пока идёт фаза `files`.
+    mutating func addFiles(_ ids: [String], newID: () -> String = { UUID().uuidString.lowercased() }) throws {
+        guard phase == .files else { throw JournalError.backwardPhase }
+        let known = knownIds
+        for id in ids where !known.contains(id) { plan[id] = newID() }
+    }
 
     mutating func markDone(oldId: String) throws {
         guard plan[oldId] != nil else { throw JournalError.unknownFile }
