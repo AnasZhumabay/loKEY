@@ -212,6 +212,13 @@ class IdentityRequest(Schema):
     public_key: B64Bytes
 
 
+class ResetIdentityRequest(Schema):
+    """P3: replace the chat identity key after a reinstall. Needs the password (and a TOTP code if MFA is on)."""
+    public_key: B64Bytes
+    password: str = Field(max_length=1024)
+    code: str | None = Field(default=None, max_length=16)
+
+
 class ChatUserDTO(Schema):
     id: str
     username: str

@@ -13,7 +13,8 @@ from app.core.errors import Conflict, Forbidden, NotFound, RateLimited, Validati
 from app.core.ratelimit import limiter
 from app.deps import DB, CurrentAuth
 from app.models import ChatMessage, User
-from app.schemas.dto import AckRequest, ChatEnvelopeDTO, ChatUserDTO, IdentityRequest
+from app.routers.account import _require_code, _require_password
+from app.schemas.dto import AckRequest, ChatEnvelopeDTO, ChatUserDTO, IdentityRequest, ResetIdentityRequest
 from app.schemas.types import utcnow
 from app.services import audit
 
@@ -41,6 +42,36 @@ async def register_identity(body: IdentityRequest, auth: CurrentAuth, request: R
         audit.record_request(db, auth, request, "chatKeySwapRefused")  # worth a trail: stolen token or a reinstall
         await db.commit()
         raise Conflict("Ключ чата уже зарегистрирован для этого аккаунта")
+    return chat_user(user)
+
+
+RESETS_PER_HOUR = 3
+
+
+@router.post("/identity/reset", response_model=ChatUserDTO)
+async def reset_identity(body: ResetIdentityRequest, request: Request, auth: CurrentAuth, db: DB):
+    """P3: replace the chat identity key (after a reinstall, when the old private key is gone).
+
+    A plain PUT with another key stays refused (409): a stolen token must not be able to swap the key. A reset needs
+    the account password and, with MFA on, a fresh TOTP code. Contacts see the changed key at their next
+    `GET /chat/users/{id}` (the app pins keys, so a change makes the contact "unverified" there). Messages still
+    waiting in this user's mailbox were encrypted for the old key and can never be opened any more: they are dropped.
+    """
+    if len(body.public_key) != 32:
+        raise ValidationFailed("Публичный ключ должен быть ровно 32 байта")
+    limiter.check(f"chat-reset:{auth.user.id}", RESETS_PER_HOUR, 3600)  # counts only real changes (below)
+    user = await db.get(User, auth.user.id, with_for_update=True)
+    await _require_password(db, auth, request, user, body.password)
+    if user.mfa_enabled:
+        await _require_code(db, auth, request, user, body.code)
+    if user.chat_identity_key is None:
+        raise ValidationFailed("Ключ чата ещё не зарегистрирован: используйте PUT /v1/chat/identity")
+    if user.chat_identity_key != body.public_key:
+        user.chat_identity_key = body.public_key
+        await db.execute(delete(ChatMessage).where(ChatMessage.recipient_id == user.id))
+        audit.record_request(db, auth, request, "chatKeyReset")
+        limiter.add(f"chat-reset:{auth.user.id}")
+    await db.commit()
     return chat_user(user)
 
 
