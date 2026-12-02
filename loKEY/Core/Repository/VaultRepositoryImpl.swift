@@ -1018,6 +1018,16 @@ actor VaultRepositoryImpl: VaultRepository {
         return try? FileHistoryStore(key: k, baseDirectory: persistenceDirectory)
     }
 
+    func eraseAllLocalData() async {
+        // В приманке не стираем ничего: иначе по «исчезнувшим» данным было бы видно, что это приманка.
+        guard decoy == nil else { return }
+        // Сначала файлы (им нужен ключ устройства из Keychain), потом Keychain целиком.
+        await clearLocalPersistence(wipeChats: true)
+        keys.deleteAll()
+        unlocked.removeAll(); records.removeAll(); headers.removeAll(); names.removeAll(); fileIndex.removeAll()
+        accountID = nil; kdfRounds = nil
+    }
+
     func clearLocalPersistence(wipeChats: Bool) async {
         guard decoy == nil else { return }
         var ids: Set<String> = []

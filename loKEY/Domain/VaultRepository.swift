@@ -92,6 +92,11 @@ protocol VaultRepository: Sendable {
     func resumeOfflineSession(_ snapshot: AccountSnapshot) async -> AccountDTO?
     /// Зашифрованное хранилище истории чата для `ChatRepository.configure(…historyStore:)`.
     func makeHistoryStore() async -> HistoryStore?
+    /// F-18/F-20: стереть ВСЕ локальные данные хранилища на этом устройстве: все записи Keychain (ключ хранилища, секреты всех кейсов,
+    /// счётчики попыток, PIN под принуждением, политика стирания, заголовки общих кейсов, журналы смены ключа), снимок сессии,
+    /// кэш кейсов и историю чатов. На сервере ничего не удаляется: кейсы открываются ключом, файлом ключа или 12 словами.
+    /// Названия кейсов при этом теряются (заголовок запечатан ключом устройства): после восстановления по словам имя будет временным.
+    func eraseAllLocalData() async
     /// Выход: стирает снимок сессии и кэш кейсов; историю чата — только при `wipeChats`.
     func clearLocalPersistence(wipeChats: Bool) async
     /// true — сейчас работает приманка («под принуждением»): настоящие данные, резервные копии, напоминания и общие кейсы недоступны.
@@ -158,4 +163,5 @@ extension VaultRepository {
     func resumeOfflineSession(_ snapshot: AccountSnapshot) async -> AccountDTO? { nil }
     func makeHistoryStore() async -> HistoryStore? { nil }
     func clearLocalPersistence(wipeChats: Bool) async {}
+    func eraseAllLocalData() async {}
 }

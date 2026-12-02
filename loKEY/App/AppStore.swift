@@ -211,6 +211,25 @@ final class AppStore {
         account = nil; cases = []; storage = nil; secondsUntilAutoLock = nil
         phase = .signedOut
     }
+    /// F-18/F-20: «Выйти и стереть все данные с устройства». Обычный выход ключи не трогает (Keychain на iOS переживает и удаление
+    /// приложения); эта операция стирает их все: ключ хранилища, секреты кейсов, PIN под принуждением, ключи чата и общих кейсов,
+    /// кэш, историю чатов, напоминания, очередь «Поделиться» и данные виджета. На сервере ничего не удаляется. Вернуть доступ можно
+    /// только ключом, файлом ключа или 12 словами каждого кейса; названия кейсов будут временными.
+    func eraseEverythingLocal() async {
+        await repo.lockAll()
+        // Порядок важен: сначала всё, что читает ключ устройства из Keychain, потом сам Keychain, потом выход на сервере.
+        await repo.eraseAllLocalData()
+        await chat.eraseLocalKeys()
+        await sharedCases.eraseLocalState()
+        await reminders.clearAll()
+        if let items = try? InboxStore.list() { for i in items { InboxStore.remove(i.id) } }
+        WidgetSync.publish(cases: [], secondsLeft: nil, hideNames: true, limitBytes: nil, force: true)
+        try? await repo.logout()
+        chatUnread = 0
+        keysSaved = false
+        account = nil; cases = []; storage = nil; secondsUntilAutoLock = nil
+        phase = .signedOut
+    }
     func updateAccount(_ acc: AccountDTO) { account = acc }
 
     /// Режим «под принуждением»: верный PIN включает приманку. Снаружи ничего не меняется (ни баннера, ни иконки).

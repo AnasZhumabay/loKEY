@@ -129,6 +129,13 @@ actor ChatRepositoryImpl: ChatRepository, ChatKeyAgreement {
         }
     }
 
+    func eraseLocalKeys() async {
+        keys.deleteAll()
+        pending = [:]
+        await reset()
+        historyStore = nil
+    }
+
     func reset() async {
         myID = nil; identity = nil; contacts = [:]; sessions = [:]; history = [:]; unread = [:]; seen = []; dirty = []
         // historyStore остаётся подключённым: файлы зашифрованы ключом аккаунта, при следующем входе они подхватятся.

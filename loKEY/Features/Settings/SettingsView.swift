@@ -12,6 +12,7 @@ struct SettingsView: View {
     @State private var mfaBusy = false
     @State private var confirmDisableMFA = false
     @State private var confirmSignOut = false
+    @State private var confirmErase = false
     @State private var ringIn = false
     @State private var sub: SubScreen?
     private enum SubScreen: String, Identifiable {
@@ -134,9 +135,16 @@ struct SettingsView: View {
         }
         .confirmationDialog("Выйти из аккаунта?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Выйти", role: .destructive) { Task { await store.signOut() } }
+            Button("Выйти и стереть все данные с устройства", role: .destructive) { confirmErase = true }
             Button("Отмена", role: .cancel) {}
         } message: {
-            Text("Все кейсы будут закрыты. Ключи останутся у вас.")
+            Text("Все кейсы будут закрыты. Ключи останутся на этом устройстве (они сохраняются даже после удаления приложения). Чтобы стереть их, выберите «Выйти и стереть все данные».")
+        }
+        .confirmationDialog("Стереть все данные с этого устройства?", isPresented: $confirmErase, titleVisibility: .visible) {
+            Button("Стереть и выйти", role: .destructive) { Task { await store.eraseEverythingLocal() } }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Будут стёрты ключи всех кейсов, PIN под принуждением, ключи чатов, история чатов, кэш и напоминания. На сервере файлы остаются, но открыть кейс можно будет только ключом, файлом ключа или 12 словами. Названия кейсов вернуть не получится. Убедитесь, что ключи сохранены.")
         }
     }
 

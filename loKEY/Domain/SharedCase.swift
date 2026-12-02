@@ -75,12 +75,16 @@ protocol SharedCaseService: Sendable {
     @discardableResult func refreshSharedKey(caseId: String) async throws -> Bool
     /// То же для всех кейсов, в которые я принят. Ошибки по отдельным кейсам не прерывают остальные.
     func refreshJoinedKeys() async
+    /// F-18/F-20: стереть локальное состояние общих кейсов (ожидающие секреты, список принятых и скрытых приглашений).
+    /// На сервере участие не меняется: чтобы выйти из кейса, используйте `leave`.
+    func eraseLocalState() async
 }
 
 extension SharedCaseService {
     func rotateKeyAfterRevoke(caseId: String) async throws -> KeyRotationHandoff { throw SharedCaseError.notImplemented }
     func refreshSharedKey(caseId: String) async throws -> Bool { false }
     func refreshJoinedKeys() async {}
+    func eraseLocalState() async {}
 }
 
 /// Шов к слою чата: общий секрет X25519 между моей личностью и публичным ключом контакта (32 байта, одинаков у обоих).

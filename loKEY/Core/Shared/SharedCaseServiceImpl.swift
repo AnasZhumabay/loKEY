@@ -202,6 +202,13 @@ final class SharedCaseServiceImpl: SharedCaseService, @unchecked Sendable {
         return try await mapped { try await repo.updateSharedCaseKey(id: caseId, secret: secret) }
     }
 
+    func eraseLocalState() async {
+        keys.deleteAll()
+        defaults.removeObject(forKey: Self.joinedKey)
+        defaults.removeObject(forKey: Self.declinedKey)
+        lock.lock(); shared.removeAll(); lock.unlock()
+    }
+
     func refreshJoinedKeys() async {
         for id in await joinedCaseIds() { _ = try? await refreshSharedKey(caseId: id) }
     }
