@@ -17,6 +17,7 @@
 		0A54351D2F77E56D8C561575 /* CaseMemberDTO.json in Resources */ = {isa = PBXBuildFile; fileRef = 6965C5C7E4B3F794CD3C91F4 /* CaseMemberDTO.json */; };
 		0A90318A2B48C44EFA9C9A90 /* ScanEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 883AED2B3989E1C544FEB300 /* ScanEngine.swift */; };
 		0DCC0269B3862F64102401E6 /* MockBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23E48835A5A1D3C07B62E41E /* MockBackend.swift */; };
+		0EA2160555C343E6CCEBFB61 /* EraseLocalDataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1CB1B926D3F91CFA2D732CC /* EraseLocalDataTests.swift */; };
 		109F24F36D804AAF1CAC97E7 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7398D0BED92C5A31BCBAEC0 /* Models.swift */; };
 		132E641EF1C3CCD36CDA4048 /* SharedCaseUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0622BF19A4F86A1336EF4EBA /* SharedCaseUI.swift */; };
 		145E8EE5069953231C814B56 /* KeyRotationServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFCA9788521395B5201F3516 /* KeyRotationServiceTests.swift */; };
@@ -376,6 +377,7 @@
 		BE19ABCAFAAF4CC7EAFB9DBF /* LiveBackendV13.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveBackendV13.swift; sourceTree = "<group>"; };
 		BEEF0D203B9AB3F64118405E /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		C176942F41B774FF5EBACA9B /* SecurityEventDTO.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = SecurityEventDTO.json; sourceTree = "<group>"; };
+		C1CB1B926D3F91CFA2D732CC /* EraseLocalDataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EraseLocalDataTests.swift; sourceTree = "<group>"; };
 		C2764950BA0EDB7D1589EEA5 /* APIModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIModels.swift; sourceTree = "<group>"; };
 		C57222ED8B8AB4687E7A77EC /* ChatPayload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatPayload.swift; sourceTree = "<group>"; };
 		C614DFDF5FC555233AE2418F /* InboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxView.swift; sourceTree = "<group>"; };
@@ -459,6 +461,7 @@
 				BCB9302D70963820AA19A7B4 /* CryptoTests.swift */,
 				DB9D5604572515ED6D11F048 /* CryptoVectorsTests.swift */,
 				B66FD332922DA8AE8A5689EA /* EditorTests.swift */,
+				C1CB1B926D3F91CFA2D732CC /* EraseLocalDataTests.swift */,
 				08A0A3E07414D1ADF9D9222E /* KdfHardeningTests.swift */,
 				CC6E7A9D653EFB3D4CA71660 /* KeyRotationParticipantTests.swift */,
 				DFCA9788521395B5201F3516 /* KeyRotationServiceTests.swift */,
@@ -1355,6 +1358,7 @@
 				44CF8C724E2E8136D8C8F536 /* CryptoTests.swift in Sources */,
 				52CF809FBE71578D96255BC1 /* CryptoVectorsTests.swift in Sources */,
 				5B580444372D8C656B244F53 /* EditorTests.swift in Sources */,
+				0EA2160555C343E6CCEBFB61 /* EraseLocalDataTests.swift in Sources */,
 				E85383E2E8F3C6EEE94DBFA5 /* KdfHardeningTests.swift in Sources */,
 				88F81FD3703B72C417AF7F96 /* KeyRotationParticipantTests.swift in Sources */,
 				145E8EE5069953231C814B56 /* KeyRotationServiceTests.swift in Sources */,
