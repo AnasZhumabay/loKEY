@@ -204,6 +204,45 @@ final class KeyRotationTests: XCTestCase {
         XCTAssertEqual(after.count, 2)   // ничего не изменилось
     }
 
+    /// Обрыв в фазе files: журнал остался, кейс на «другом запуске» закрыт.
+    private func crashedRotation(_ c: NewCaseResult) async throws {
+        var flaky = api!
+        flaky.files = FlakyFilesAPI(base: api.files, counter: FailCounter(failOn: 1))
+        let r1 = VaultRepositoryImpl(api: flaky, keys: keys, seedDemo: false)
+        _ = try await r1.listCases()
+        try await r1.unlockCase(id: c.vaultCase.id, method: .keyString(c.keyString))
+        do { _ = try await r1.rotateCaseKey(caseID: c.vaultCase.id); XCTFail("ждали обрыв") } catch {}
+    }
+
+    func testUnlockRefusedWhileRotationPendingAndAttemptsNotCounted() async throws {
+        let (c, _) = try await seededCase()
+        let id = c.vaultCase.id
+        try await crashedRotation(c)
+        let r2 = VaultRepositoryImpl(api: api, keys: keys, seedDemo: false)
+        _ = try await r2.listCases()
+        let before = await r2.unlockStatus(caseID: id).attemptsLeft
+        for _ in 0..<7 {   // больше порога блокировки: счётчик не должен двигаться
+            do { try await r2.unlockCase(id: id, method: .keyString(c.keyString)); XCTFail("пока смена ключа не завершена, кейс не открывается") }
+            catch let e as VaultError { if case .server = e {} else { XCTFail("ждали понятное сообщение, получили \(e)") } }
+        }
+        let after = await r2.unlockStatus(caseID: id).attemptsLeft
+        XCTAssertEqual(after, before)
+    }
+
+    func testResumeAfterCrashKeepsClosedCaseClosedUntilNormalUnlock() async throws {
+        let (c, _) = try await seededCase()
+        let id = c.vaultCase.id
+        try await crashedRotation(c)
+        let r2 = VaultRepositoryImpl(api: api, keys: keys, seedDemo: false)
+        let h = try await r2.rotateCaseKey(caseID: id)
+        try await r2.finishKeyRotation(caseID: id)
+        let opened = try await r2.listCases().first { $0.id == id }?.isUnlocked
+        XCTAssertEqual(opened, false)                       // Face ID не обойдён
+        try await r2.unlockCase(id: id, method: .keyString(h.keyString))
+        let names = try await r2.listFiles(caseID: id).map { $0.name }
+        XCTAssertEqual(Set(names), ["a.pdf", "b.pdf"])
+    }
+
     func testLockedCaseWithoutJournalIsRefused() async throws {
         let (c, _) = try await seededCase()
         await repo.lockCase(id: c.vaultCase.id)

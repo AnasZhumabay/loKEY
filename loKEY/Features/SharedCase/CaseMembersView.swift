@@ -13,6 +13,8 @@ struct CaseMembersView: View {
     @State private var confirmLeave = false
     @State private var note: String?
     @State private var rotated: KeyRotationHandoff?
+    @State private var pendingRotation = false
+    @State private var rotating = false
 
     private var me: SharedMember? { members.first { $0.isMe } }
     private var iAmOwner: Bool { me.map { SharedRolePolicy.canManage($0.role) } ?? true }
@@ -27,8 +29,13 @@ struct CaseMembersView: View {
                     if let note { Text(note).font(.lk(13, .medium)).foregroundStyle(Color.lkWarn).padding(12).lkCard() }
                     Text("Отзыв доступа не стирает то, что человек уже видел или скопировал. Если вы отозвали доступ, лучше сменить ключ кейса.")
                         .font(.lk(12, .medium)).foregroundStyle(Color.lkMuted).padding(.top, 6)
-                    if iAmOwner, members.contains(where: { $0.status == .revoked }) {
-                        Button("Сменить ключ кейса") { Task { await rotate() } }.buttonStyle(.lkSecondary)
+                    if iAmOwner, pendingRotation {
+                        Text("Смена ключа не завершена. Пока она не закончена, кейс не открывается. Нажмите «Продолжить», связь с интернетом должна быть включена.")
+                            .font(.lk(13, .medium)).foregroundStyle(Color.lkWarn).padding(12).lkCard()
+                    }
+                    if iAmOwner, pendingRotation || members.contains(where: { $0.status == .revoked }) {
+                        Button(pendingRotation ? "Продолжить смену ключа" : "Сменить ключ кейса") { Task { await rotate() } }
+                            .buttonStyle(.lkSecondary).disabled(rotating)
                     }
                     if !iAmOwner {
                         Button("Выйти из кейса", role: .destructive) { confirmLeave = true }.buttonStyle(.lkSecondary).padding(.top, 8)
@@ -74,6 +81,7 @@ struct CaseMembersView: View {
     }
 
     private func reload() async {
+        pendingRotation = await store.repo.hasPendingKeyRotation(caseID: caseId)
         let list = (try? await store.sharedCases.members(caseId: caseId)) ?? []
         withAnimation(reduceMotion ? nil : LKMotion.spring) { members = list; loaded = true }
     }
@@ -87,8 +95,12 @@ struct CaseMembersView: View {
         catch { store.showToast(error.localizedDescription, isError: true) }
     }
     private func rotate() async {
+        rotating = true
+        defer { rotating = false }
         do { rotated = try await store.sharedCases.rotateKeyAfterRevoke(caseId: caseId); note = nil }
         catch { note = error.localizedDescription }
+        pendingRotation = await store.repo.hasPendingKeyRotation(caseID: caseId)
+        await store.refreshCases()
     }
 }
 

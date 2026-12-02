@@ -307,6 +307,11 @@ actor VaultRepositoryImpl: VaultRepository {
             if case .keyString(let s) = method, (try? KeyFormat.parse(s)) == nil, !DuressPIN.isFormatValid(s) { throw VaultError.invalidKeyFormat }
             try d.unlock(id: id); return
         }
+        // Смена ключа не закончена (P1): часть файлов и заголовок уже под новым ключом. Сверка со старым ключом дала бы «неверный ключ»
+        // и записала бы попытку (а при включённом стирании могла бы стереть локальный ключ). Сначала надо довести смену до конца.
+        if keys.exists(RotationJournalStore.account(id)) {
+            throw VaultError.server("Смена ключа этого кейса не завершена. Продолжите её в разделе «Участники», потом кейс откроется.")
+        }
         let wipe = wipeStore.load()
         if let u = tracker.state(id).lockedUntil {
             if u > Date() { throw VaultError.lockedOut(until: u) }
@@ -630,7 +635,9 @@ actor VaultRepositoryImpl: VaultRepository {
         // Сначала новый секрет в Keychain, потом удаляем журнал: при сбое между ними повтор безопасен.
         do { try keys.setCaseSecret(j.newSecret, caseID: caseID, policy: secretPolicy) }
         catch { throw VaultError.server("Не удалось сохранить новый ключ в связке ключей") }
-        unlocked[caseID] = CryptoService.caseKey(fromSecret: j.newSecret)
+        // Открытый кейс остаётся открытым (с новым ключом). Если смену продолжали после сбоя при закрытом кейсе, он остаётся закрытым:
+        // Face ID не обходится, пользователь откроет кейс обычным способом.
+        if unlocked[caseID] != nil { unlocked[caseID] = CryptoService.caseKey(fromSecret: j.newSecret) }
         tracker.reset(caseID)
         fileIndex = fileIndex.filter { $0.value.caseId != caseID }
         store.clear(caseId: caseID)
