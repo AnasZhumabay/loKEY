@@ -68,12 +68,13 @@ protocol SharedCaseService: Sendable {
     func joinedCaseIds() async -> [String]
     /// Синхронно: по последнему известному списку участников (обновляется в `members`).
     func isShared(caseId: String) -> Bool
-    /// TODO(backend): смена ключа кейса и перешифрование файлов после отзыва. Пока бросает `.notImplemented`.
-    func rotateKeyAfterRevoke(caseId: String) async throws
+    /// Только владелец. Смена ключа кейса после отзыва (P1): файлы перешифровываются, оставшимся участникам рассылаются новые обёртки.
+    /// Возвращает новый ключ и 12 слов: их надо показать владельцу. После сбоя можно вызвать повторно, ротация продолжится.
+    @discardableResult func rotateKeyAfterRevoke(caseId: String) async throws -> KeyRotationHandoff
 }
 
 extension SharedCaseService {
-    func rotateKeyAfterRevoke(caseId: String) async throws { throw SharedCaseError.notImplemented }
+    func rotateKeyAfterRevoke(caseId: String) async throws -> KeyRotationHandoff { throw SharedCaseError.notImplemented }
 }
 
 /// Шов к слою чата: общий секрет X25519 между моей личностью и публичным ключом контакта (32 байта, одинаков у обоих).

@@ -12,6 +12,7 @@ struct CaseMembersView: View {
     @State private var revokeTarget: SharedMember?
     @State private var confirmLeave = false
     @State private var note: String?
+    @State private var rotated: KeyRotationHandoff?
 
     private var me: SharedMember? { members.first { $0.isMe } }
     private var iAmOwner: Bool { me.map { SharedRolePolicy.canManage($0.role) } ?? true }
@@ -38,6 +39,9 @@ struct CaseMembersView: View {
         }
         .lkScreen()
         .task { await reload() }
+        .sheet(isPresented: Binding(get: { rotated != nil }, set: { if !$0 { rotated = nil } })) {
+            if let r = rotated { RotationResultView(handoff: r) { rotated = nil } }
+        }
         .confirmationDialog(trf("Отозвать доступ у «%@»?", revokeTarget?.name ?? ""), isPresented: Binding(get: { revokeTarget != nil }, set: { if !$0 { revokeTarget = nil } }), titleVisibility: .visible) {
             Button("Отозвать доступ", role: .destructive) { if let t = revokeTarget { Task { await revoke(t) } } }
             Button("Отмена", role: .cancel) {}
@@ -83,7 +87,35 @@ struct CaseMembersView: View {
         catch { store.showToast(error.localizedDescription, isError: true) }
     }
     private func rotate() async {
-        do { try await store.sharedCases.rotateKeyAfterRevoke(caseId: caseId) }
-        catch { note = "Смена ключа пока недоступна: нужна поддержка сервера. Пока считайте, что отозванный участник мог сохранить копию." }
+        do { rotated = try await store.sharedCases.rotateKeyAfterRevoke(caseId: caseId); note = nil }
+        catch { note = error.localizedDescription }
+    }
+}
+
+/// После смены ключа: новый ключ и 12 слов восстановления. Старые слова больше не работают, поэтому закрыть экран можно только
+/// после явного подтверждения, что новые записаны.
+private struct RotationResultView: View {
+    let handoff: KeyRotationHandoff
+    let onDone: () -> Void
+    @State private var saved = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Ключ кейса сменён").font(.lk(22, .bold))
+                Text("Файлы перешифрованы, оставшиеся участники получили новый ключ автоматически. Прежние слова восстановления и прежний ключ больше не работают. Запишите новые и храните отдельно от телефона.")
+                    .font(.lk(14, .medium)).foregroundStyle(Color.lkMuted)
+                Text("Слова восстановления").font(.lk(13, .bold)).foregroundStyle(Color.lkMuted)
+                Text(handoff.recoveryWords.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n"))
+                    .font(.lk(16, .semibold)).textSelection(.enabled).padding(12).lkCard()
+                Text("Новый ключ").font(.lk(13, .bold)).foregroundStyle(Color.lkMuted)
+                Text(handoff.keyString).font(.system(.body, design: .monospaced)).textSelection(.enabled).padding(12).lkCard()
+                Toggle("Я записал(а) слова и ключ", isOn: $saved)
+                Button("Готово") { onDone() }.buttonStyle(.lkSecondary).disabled(!saved)
+            }
+            .padding(20)
+        }
+        .lkScreen()
+        .interactiveDismissDisabled(true)
     }
 }

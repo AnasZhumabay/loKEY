@@ -182,7 +182,34 @@ final class SharedCaseServiceImpl: SharedCaseService, @unchecked Sendable {
         return shared.contains(caseId)
     }
 
-    /// TODO(backend): создать новый секрет, перешифровать sealed_header/файлы и разослать новым обёрнутые копии оставшимся участникам.
-    /// Нужны: атомарная смена ключа кейса на сервере (версия ключа), перезапись blob'ов. До тех пор честно сообщаем «не реализовано».
-    func rotateKeyAfterRevoke(caseId: String) async throws { throw SharedCaseError.notImplemented }
+    /// P1 (Docs/CRYPTO_P1_DESIGN.md). Порядок: репозиторий перешифровывает файлы и заголовок (фазы files, header), потом каждому
+    /// оставшемуся участнику (активному и приглашённому) уходит новая обёртка и новое имя, и только после этого ключ в Keychain
+    /// заменяется (commit). Если хоть одному участнику передать ключ не удалось, commit не выполняется: повторный вызов продолжит
+    /// с того же места (повторное приглашение заменяет обёртку, а не создаёт вторую).
+    @discardableResult
+    func rotateKeyAfterRevoke(caseId: String) async throws -> KeyRotationHandoff {
+        if await repo.isDecoy { throw SharedCaseError.notReady }
+        let me = try await myID()
+        let current = try await mapped { try await api.listMembers(caseId: caseId) }
+        guard let mine = current.first(where: { $0.userId == me }), SharedRolePolicy.canManage(mine.role) else { throw SharedCaseError.notOwner }
+        let handoff = try await mapped { try await repo.rotateCaseKey(caseID: caseId) }
+
+        var failed: [String] = []
+        for m in current where m.userId != me && m.status != .revoked && SharedRolePolicy.canAssign(m.role) {
+            do {
+                let wrapped = try SharedCaseWrap.wrap(secret: handoff.newSecret, sharedSecret: try await dh(with: m.userId),
+                                                      caseId: caseId, inviter: me, invitee: m.userId)
+                let nameBlob = await caseNameBlob(caseId: caseId, secret: handoff.newSecret)
+                try await mapped { try await api.invite(caseId: caseId, inviteeUserId: m.userId, wrappedKeyForInvitee: wrapped,
+                                                        role: m.role, caseNameCiphertext: nameBlob) }
+            } catch { failed.append(m.displayName) }
+        }
+        guard failed.isEmpty else {
+            throw SharedCaseError.server("Не удалось передать новый ключ: \(failed.joined(separator: ", ")). "
+                                         + "Повторите смену ключа позже или отзовите доступ этим участникам.")
+        }
+        try await mapped { try await repo.finishKeyRotation(caseID: caseId) }
+        _ = try? await members(caseId: caseId)
+        return handoff
+    }
 }
