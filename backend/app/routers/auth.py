@@ -198,6 +198,11 @@ async def refresh(body: RefreshRequest, request: Request, db: DB):
         await db.delete(sess)
         await db.commit()
         raise Unauthorized()
+    if sess.created_at + timedelta(days=get_settings().session_max_age_days) <= now:
+        # B-20: absolute limit. Refresh used to extend a session forever; now the user signs in again after N days.
+        await db.delete(sess)
+        await db.commit()
+        raise Unauthorized()
 
     s = get_settings()
     access, new_refresh = new_token(), new_token()

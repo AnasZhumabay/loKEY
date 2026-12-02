@@ -17,7 +17,9 @@ services:
       LOKEY_ENV: prod
       LOKEY_SECRET_KEY: ${LOKEY_SECRET_KEY:?set LOKEY_SECRET_KEY}
       LOKEY_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
-      FORWARDED_ALLOW_IPS: "*"   # only Caddy can reach the api container, so trust its X-Forwarded-For
+      # B-16: trust X-Forwarded-For only from this compose network (Caddy lives in it), not from everyone. If the api
+      # port were published or another proxy put in front, a client could no longer fake its IP to dodge the limits.
+      FORWARDED_ALLOW_IPS: ${LOKEY_INTERNAL_SUBNET:-172.30.77.0/24}
     restart: unless-stopped
 
   caddy:
@@ -33,6 +35,14 @@ services:
     depends_on:
       - api
     restart: unless-stopped
+
+# A fixed subnet so that FORWARDED_ALLOW_IPS above can name it. Change LOKEY_INTERNAL_SUBNET in .env if it clashes
+# with a network on the server.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${LOKEY_INTERNAL_SUBNET:-172.30.77.0/24}
 
 volumes:
   caddy_data:

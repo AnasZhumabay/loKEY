@@ -19,4 +19,4 @@ RUN useradd --system --uid 10001 lokey && mkdir -p /data/blobs && chown -R lokey
 USER lokey
 
 EXPOSE 8080
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8080 --proxy-headers --no-server-header"]
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8080 --proxy-headers --no-server-header --no-access-log"]

@@ -5,8 +5,9 @@ Each member keeps their own copy of the case key, wrapped for them on the invite
 Access to the case/files for active members is enforced in services/vault.get_case.
 """
 from fastapi import APIRouter, Request, Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 
+from app.core.config import get_settings
 from app.core.errors import Forbidden, NotFound, ValidationFailed
 from app.deps import DB, CurrentAuth
 from app.models import Case, CaseMember, User, new_id
@@ -36,6 +37,17 @@ async def invite(case_id: str, body: InviteRequest, auth: CurrentAuth, request: 
     if await db.get(User, body.invitee_user_id) is None:
         raise NotFound("Пользователь не найден")
     m = await db.get(CaseMember, (case.id, body.invitee_user_id), with_for_update=True)
+    if m is None or m.status == "revoked":
+        # B-11: limits apply to NEW members and re-invites after revoke (refreshing a current member is free).
+        s = get_settings()
+        in_case = (await db.execute(select(func.count()).select_from(CaseMember).where(
+            CaseMember.case_id == case.id, CaseMember.status != "revoked"))).scalar_one()
+        if in_case >= s.max_members_per_case:
+            raise ValidationFailed("В кейсе слишком много участников")
+        waiting = (await db.execute(select(func.count()).select_from(CaseMember).where(
+            CaseMember.user_id == body.invitee_user_id, CaseMember.status == "invited"))).scalar_one()
+        if waiting >= s.max_pending_invites_per_user:
+            raise ValidationFailed("У этого пользователя слишком много ожидающих приглашений")
     now = precise_now()  # also orders the member list
     if m is None:
         db.add(CaseMember(case_id=case.id, user_id=body.invitee_user_id, invited_by=auth.user.id, role=body.role,
@@ -102,6 +114,20 @@ async def list_invites(auth: CurrentAuth, db: DB):
                             .order_by(CaseMember.created_at.desc()))
     return [CaseInviteDTO(id=m.invite_id, case_id=m.case_id, case_name_ciphertext=m.case_name_ciphertext,
                           from_user_id=m.invited_by, created_at=m.created_at) for m in rows.scalars()]
+
+
+@router.post("/v1/invites/{invite_id}/decline", status_code=204)
+async def decline(invite_id: str, auth: CurrentAuth, request: Request, db: DB):
+    """B-11: the invitee turns an invitation down (before: only hiding it on this device). The membership ends as
+    «revoked» (the contract has no separate status); the owner can invite again, but waiting invitations are capped."""
+    m = (await db.execute(select(CaseMember).where(CaseMember.invite_id == invite_id).with_for_update())
+         ).scalar_one_or_none()
+    if m is None or m.user_id != auth.user.id or m.status != "invited":
+        raise NotFound()
+    m.status, m.wrapped_key = "revoked", b""
+    audit.record_request(db, auth, request, "inviteDeclined", case_id=m.case_id)
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/v1/invites/{invite_id}/accept", response_model=CaseMemberDTO)

@@ -16,7 +16,7 @@ from app.db import SessionLocal
 from app.deps import get_storage
 from app.models import AuditEvent, AuthSession, ChatMessage, File, FileVersion, MFAChallenge
 from app.routers.cases import delete_blobs
-from app.schemas.types import utcnow
+from app.schemas.types import precise_now, utcnow
 
 log = logging.getLogger("lokey.jobs")
 LOCK_ID = 0x10CE7  # arbitrary constant for pg_try_advisory_lock
@@ -51,9 +51,26 @@ async def run_cleanup() -> dict[str, int]:
                                          & (File.created_at < now - timedelta(hours=s.orphan_file_hours)))
             stats["orphans_purged"], keys = n, keys + more
 
+            # B-19: replace_content cleared the blob and the new upload never came. The file would stay broken until
+            # a version is restored by hand; give it its previous content back (the old version is intact).
+            stuck = list((await db.execute(
+                select(File).where(File.blob_key.is_(None), exists().where(FileVersion.file_id == File.id),
+                                   File.updated_at < now - timedelta(hours=s.orphan_file_hours))
+                .with_for_update(skip_locked=True))).scalars())
+            for f in stuck:
+                v = (await db.execute(select(FileVersion).where(FileVersion.file_id == f.id)
+                                      .order_by(FileVersion.created_at.desc(), FileVersion.id).limit(1))).scalar_one()
+                f.sealed_metadata, f.ciphertext_size, f.ciphertext_sha256, f.blob_key = (
+                    v.sealed_metadata, v.ciphertext_size, v.ciphertext_sha256, v.blob_key)
+                f.content_at, f.updated_at, f.revision = precise_now(), now, f.revision + 1
+                await db.delete(v)  # its blob is now the file's own
+            stats["stuck_replacements_reverted"] = len(stuck)
+
             for name, stmt in {
                 "chat_expired": delete(ChatMessage).where(ChatMessage.expires_at <= now),
-                "sessions_expired": delete(AuthSession).where(AuthSession.refresh_expires_at <= now),
+                "sessions_expired": delete(AuthSession).where(
+                    (AuthSession.refresh_expires_at <= now)
+                    | (AuthSession.created_at <= now - timedelta(days=s.session_max_age_days))),
                 "mfa_challenges_expired": delete(MFAChallenge).where(MFAChallenge.expires_at <= now),
                 "audit_old": delete(AuditEvent).where(AuditEvent.at < now - timedelta(days=AUDIT_RETENTION_DAYS)),
             }.items():

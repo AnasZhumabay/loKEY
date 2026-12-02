@@ -27,6 +27,13 @@ class Settings(BaseSettings):
     # A just-rotated refresh token presented again within this time is treated as a retry after a lost
     # response (not theft). Longer = friendlier to bad networks, but a bigger window for a stolen token.
     refresh_retry_grace_seconds: int = 30
+    # B-20: refresh extends a session by refresh_token_ttl_days every time, so an active session never ended.
+    # After this many days from sign-in the session ends regardless and the user signs in again.
+    session_max_age_days: int = 90
+
+    # B-11: invitations. Waiting invitations addressed to one account, and members (not revoked) in one case.
+    max_pending_invites_per_user: int = 20
+    max_members_per_case: int = 50
 
     # Storage
     blob_dir: str = "./data/blobs"
