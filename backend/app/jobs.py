@@ -14,7 +14,7 @@ from sqlalchemy import delete, exists, select, text
 from app.core.config import get_settings
 from app.db import SessionLocal
 from app.deps import get_storage
-from app.models import AuditEvent, AuthSession, ChatMessage, File, FileVersion, MFAChallenge
+from app.models import AuditEvent, AuthSession, ChatMessage, File, FileVersion, MFAChallenge, PasswordResetCode
 from app.routers.cases import delete_blobs
 from app.schemas.types import utcnow
 
@@ -55,6 +55,7 @@ async def run_cleanup() -> dict[str, int]:
                 "chat_expired": delete(ChatMessage).where(ChatMessage.expires_at <= now),
                 "sessions_expired": delete(AuthSession).where(AuthSession.refresh_expires_at <= now),
                 "mfa_challenges_expired": delete(MFAChallenge).where(MFAChallenge.expires_at <= now),
+                "reset_codes_expired": delete(PasswordResetCode).where(PasswordResetCode.expires_at <= now),
                 "audit_old": delete(AuditEvent).where(AuditEvent.at < now - timedelta(days=AUDIT_RETENTION_DAYS)),
             }.items():
                 stats[name] = (await db.execute(stmt)).rowcount

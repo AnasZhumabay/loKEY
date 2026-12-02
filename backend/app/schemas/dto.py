@@ -71,6 +71,12 @@ class EmailRequest(Schema):
     email: str = Field(max_length=320)
 
 
+class PasswordResetConfirm(Schema):
+    email: str = Field(max_length=320)
+    code: str = Field(min_length=6, max_length=6)
+    new_password: str = Field(min_length=8, max_length=256)
+
+
 class BackupEmailRequest(Schema):
     backup_email: str | None = Field(default=None, max_length=320)
 

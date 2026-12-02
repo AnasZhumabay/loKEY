@@ -44,6 +44,7 @@ targets:
         INFOPLIST_KEY_NSCameraUsageDescription: "Камера нужна, чтобы снимать документы сразу в зашифрованный кейс."
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Доступ к фото нужен, чтобы добавлять снимки в кейс."
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         TARGETED_DEVICE_FAMILY: "1"
   loKEYWidgets:
     type: app-extension

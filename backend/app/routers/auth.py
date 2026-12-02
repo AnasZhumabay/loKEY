@@ -1,5 +1,6 @@
 """/v1/auth/* — register, login (+MFA), refresh, logout, password reset."""
 import re
+import secrets
 from datetime import timedelta
 
 import pyotp
@@ -13,19 +14,21 @@ from app.core.errors import MFAInvalid, Unauthorized, ValidationFailed
 from app.core.ratelimit import limiter
 from app.core.security import hash_password, new_token, open_secret, safe_equal, token_hash, verify_password
 from app.deps import DB, CurrentAuth, Device, device_from, ip_hint
-from app.models import AuthSession, MFAChallenge, User
+from app.models import AuthSession, MFAChallenge, PasswordResetCode, User
 from app.schemas.dto import (
     AccountDTO,
     EmailRequest,
     LoginRequest,
     LoginResponse,
     MFAVerifyRequest,
+    PasswordResetConfirm,
     RefreshRequest,
     RegisterRequest,
     SessionDTO,
 )
 from app.schemas.types import utcnow
 from app.services import audit
+from app.services.mailer import send_mail
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
 
@@ -204,14 +207,54 @@ async def logout(auth: CurrentAuth, request: Request, db: DB):
     return Response(status_code=204)
 
 
-@router.post("/password-reset", status_code=204)
-async def password_reset(body: EmailRequest, request: Request):
-    """Always 204: never reveal whether an account exists.
+def _reset_hash(user_id: str, code: str) -> str:
+    return token_hash(f"{user_id}:{code}")
 
-    TODO(email): send a reset link once an email provider (SMTP) is configured. Note: a reset can't
-    recover case keys — they are only on the device / in the 12-word phrase.
-    """
+
+@router.post("/password-reset", status_code=204)
+async def password_reset(body: EmailRequest, request: Request, db: DB):
+    """Always 204: never reveal whether an account exists. Sends a 6-digit code valid for 15 minutes.
+    Note: a reset can't recover case keys — they are only on the device / in the 12-word phrase."""
     limiter.hit(f"reset:{device_from(request).ip}", RESETS, RESET_WINDOW)
-    if not valid_email(body.email.strip()):
+    email = body.email.strip()
+    if not valid_email(email):
         raise ValidationFailed("Введите корректный email")
+    user = (await db.execute(select(User).where(func.lower(User.email) == email.lower()))).scalar_one_or_none()
+    if user is not None:
+        limiter.hit(f"reset-user:{user.id}", RESETS, RESET_WINDOW)
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        await db.execute(delete(PasswordResetCode).where(PasswordResetCode.user_id == user.id))
+        db.add(PasswordResetCode(
+            user_id=user.id, code_hash=_reset_hash(user.id, code),
+            expires_at=utcnow() + timedelta(minutes=get_settings().password_reset_ttl_minutes)))
+        await db.commit()
+        await send_mail(user.email, "loKEY: код для сброса пароля",
+                        f"Ваш код: {code}\nОн действует {get_settings().password_reset_ttl_minutes} минут. "
+                        "Если вы не запрашивали сброс, просто проигнорируйте письмо.\n\n"
+                        "Важно: сброс пароля не восстанавливает ключи кейсов — они хранятся только на устройстве "
+                        "и в 12 словах восстановления.")
+    return Response(status_code=204)
+
+
+@router.post("/password-reset/confirm", status_code=204)
+async def password_reset_confirm(body: PasswordResetConfirm, request: Request, db: DB):
+    """Contract 1.4.0 (additive). Wrong/expired code → 400 validation. Success revokes every session."""
+    limiter.hit(f"reset-confirm:{device_from(request).ip}", 20, RESET_WINDOW)
+    bad = ValidationFailed("Неверный или просроченный код")
+    email = body.email.strip()
+    user = (await db.execute(select(User).where(func.lower(User.email) == email.lower()))).scalar_one_or_none()
+    if user is None:
+        raise bad
+    row = (await db.execute(select(PasswordResetCode).where(PasswordResetCode.user_id == user.id)
+                            .with_for_update())).scalar_one_or_none()
+    if row is None or row.expires_at < utcnow() or row.attempts >= MFA_ATTEMPTS:
+        raise bad
+    if not safe_equal(row.code_hash, _reset_hash(user.id, body.code)):
+        row.attempts += 1
+        await db.commit()
+        raise bad
+    user.password_hash = await hash_password(body.new_password)
+    await db.execute(delete(PasswordResetCode).where(PasswordResetCode.user_id == user.id))
+    await db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
+    await db.commit()
     return Response(status_code=204)

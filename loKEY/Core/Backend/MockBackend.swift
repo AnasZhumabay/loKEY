@@ -424,6 +424,9 @@ struct MockAuthAPI: AuthAPI {
     func restoreSession() async -> SessionDTO? { await s.restore() }
     func logout() async throws { try await s.logout() }
     func requestPasswordReset(email: String) async throws { try await s.resetPassword(email) }
+    func confirmPasswordReset(email: String, code: String, newPassword: String) async throws {
+        guard code == "123456", newPassword.count >= 8 else { throw APIError.validation("Неверный или просроченный код") }
+    }
 }
 struct MockAccountAPI: AccountAPI {
     let s: MockStore

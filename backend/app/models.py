@@ -82,6 +82,16 @@ class MFAChallenge(Base):
     app_version: Mapped[str | None] = mapped_column(String(64))
 
 
+class PasswordResetCode(Base):
+    """One-time 6-digit code for password reset. Only its SHA-256 (salted with the user id) is stored."""
+    __tablename__ = "password_reset_codes"
+    id: Mapped[str] = mapped_column(ID, primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    expires_at: Mapped[datetime] = mapped_column(TS)
+
+
 class Subscription(Base):
     __tablename__ = "subscriptions"
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)

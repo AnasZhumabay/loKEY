@@ -215,3 +215,20 @@ async def test_cleanup_job(register):
     alive = {f["id"] for f in (await a.req("GET", f"/v1/cases/{c['id']}/files")).json()}
     assert alive == {keep["id"]}
     assert (await a.req("GET", f"/v1/files/{old_trash['id']}/blob")).status_code == 404
+
+
+async def test_identity_reset_needs_fresh_login(register):
+    a, b = await register(), await register()
+    old, new = os.urandom(32), os.urandom(32)
+    await a.req("PUT", "/v1/chat/identity", json={"public_key": b64(old)})
+    await b.req("POST", "/v1/chat/messages", json=envelope(b, a))  # mail for the old key
+    assert (await a.req("PUT", "/v1/chat/identity/reset", json={"public_key": b64(b"short")})).status_code == 400
+    r = await a.req("PUT", "/v1/chat/identity/reset", json={"public_key": b64(new)})
+    assert r.status_code == 200 and r.json()["identity_key"] == b64(new)
+    assert (await a.req("GET", "/v1/chat/messages")).json() == []  # undecryptable mail dropped
+    async with SessionLocal() as db:  # a long-lived session may not swap the key
+        from app.models import AuthSession
+        await db.execute(update(AuthSession).values(created_at=utcnow() - timedelta(hours=1)))
+        await db.commit()
+    r = await a.req("PUT", "/v1/chat/identity/reset", json={"public_key": b64(os.urandom(32))})
+    assert r.status_code == 403

@@ -99,15 +99,26 @@ actor LiveHTTP {
             req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
         }
         let data: Data, resp: URLResponse
-        do {
+        func attempt() async throws -> (Data, URLResponse) {
             if let body, let progress, method == "PUT" {
-                (data, resp) = try await urlSession.upload(for: req, from: body, delegate: ProgressDelegate(progress))
-            } else {
-                req.httpBody = body
-                (data, resp) = try await urlSession.data(for: req)
+                return try await urlSession.upload(for: req, from: body, delegate: ProgressDelegate(progress))
+            }
+            req.httpBody = body
+            return try await urlSession.data(for: req)
+        }
+        do {
+            do { (data, resp) = try await attempt() }
+            catch let e as URLError where e.code != .cancelled {
+                // Соединение из пула могло «умереть» в простое: один раз повторяем (запросы контракта идемпотентны).
+                NSLog("LiveHTTP \(method) \(path) failed: \(e.code.rawValue) \(e.localizedDescription) — retry")
+                (data, resp) = try await attempt()
             }
         } catch is CancellationError { throw CancellationError() }
-        catch { throw APIError.network }
+        catch let e as URLError where e.code == .cancelled { NSLog("LiveHTTP \(method) \(path) cancelled"); throw CancellationError() }
+        catch {
+            NSLog("LiveHTTP \(method) \(path) network error: \(error)")
+            throw APIError.network
+        }
         guard let http = resp as? HTTPURLResponse else { throw APIError.network }
         if (200..<300).contains(http.statusCode) { return data }
         if http.statusCode == 401, auth, retry,
@@ -188,6 +199,10 @@ struct LiveAuthAPI: AuthAPI {
     }
     func requestPasswordReset(email: String) async throws {
         try await http.send("POST", "/v1/auth/password-reset", body: EmailBody(email: email), auth: false)
+    }
+    private struct ResetConfirmBody: Codable { var email: String; var code: String; var newPassword: String }
+    func confirmPasswordReset(email: String, code: String, newPassword: String) async throws {
+        try await http.send("POST", "/v1/auth/password-reset/confirm", body: ResetConfirmBody(email: email, code: code, newPassword: newPassword), auth: false)
     }
 }
 
@@ -272,6 +287,7 @@ struct LiveChatAPI: ChatAPI {
     private struct KeyBody: Codable { var publicKey: Data }
     private struct AckBody: Codable { var ids: [String] }
     func registerIdentity(publicKey: Data) async throws -> ChatUserDTO { try await http.json("PUT", "/v1/chat/identity", body: KeyBody(publicKey: publicKey)) }
+    func resetIdentity(publicKey: Data) async throws -> ChatUserDTO { try await http.json("PUT", "/v1/chat/identity/reset", body: KeyBody(publicKey: publicKey)) }
     func findUser(id: String) async throws -> ChatUserDTO { try await http.get("/v1/chat/users/\(id)") }
     func send(_ envelope: ChatEnvelopeDTO) async throws { try await http.send("POST", "/v1/chat/messages", body: envelope) }
     func fetch(limit: Int) async throws -> [ChatEnvelopeDTO] { try await http.get("/v1/chat/messages", query: [URLQueryItem(name: "limit", value: String(limit))]) }

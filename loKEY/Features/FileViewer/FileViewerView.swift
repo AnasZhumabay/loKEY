@@ -321,6 +321,9 @@ struct FileViewerView: View {
             if case .integrityFailed = e { state = .corrupted }
             else if case .notUnlocked = e { router.popToRoot() }
             else { state = .failed(e.message) }
+        } catch is CancellationError {
+            // Экран перерисовался во время загрузки: .task перезапустится сам, ошибкой это не считаем.
+            NSLog("FileViewer load cancelled")
         } catch {
             state = .failed("Не удалось открыть файл")
         }

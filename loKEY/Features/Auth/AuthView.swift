@@ -261,18 +261,22 @@ private struct ResetPasswordSheet: View {
     @Environment(\.dismiss) private var dismiss
     let prefill: String
     @State private var email = ""
+    @State private var code = ""
+    @State private var newPassword = ""
     @State private var error: String?
     @State private var loading = false
-    @State private var sent = false
+    @State private var sent = false      // код отправлен, ждём ввод
+    @State private var done = false      // пароль изменён
     @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(sent ? "Письмо отправлено" : "Сброс пароля").font(.lk(26, .heavy)).tracking(-0.6)
-            Text(verbatim: sent ? trf("Если такой аккаунт есть, мы отправили на %@ ссылку для сброса пароля.", email)
-                 : tr("Укажите email аккаунта — отправим ссылку для сброса пароля. Ключи кейсов это не затрагивает."))
+            Text(done ? "Пароль изменён" : sent ? "Введите код" : "Сброс пароля").font(.lk(26, .heavy)).tracking(-0.6)
+            Text(verbatim: done ? tr("Войдите с новым паролем. Остальные устройства вышли из аккаунта.")
+                 : sent ? trf("Если такой аккаунт есть, мы отправили на %@ код из 6 цифр. Введите его и новый пароль.", email)
+                 : tr("Укажите email аккаунта — отправим код для сброса пароля. Ключи кейсов это не затрагивает."))
                 .font(.lk(15, .medium)).foregroundStyle(Color(hex: 0xA9B0B8)).lineSpacing(3)
-            if !sent {
+            if !sent && !done {
                 LKField(title: "Email", error: error) {
                     TextField("", text: $email, prompt: Text("name@example.com").foregroundColor(.lkMuted))
                         .textContentType(.emailAddress).keyboardType(.emailAddress)
@@ -281,11 +285,24 @@ private struct ResetPasswordSheet: View {
                         .onSubmit { Task { await send() } }
                 }
             }
+            if sent && !done {
+                LKField(title: "Код из письма", error: nil) {
+                    TextField("", text: $code, prompt: Text("000000").foregroundColor(.lkMuted))
+                        .textContentType(.oneTimeCode).keyboardType(.numberPad).focused($focused)
+                        .onChange(of: code) { _, v in code = String(v.filter(\.isNumber).prefix(6)) }
+                }
+                LKField(title: "Новый пароль", error: error) {
+                    SecureField("", text: $newPassword, prompt: Text("не короче 8 символов").foregroundColor(.lkMuted))
+                        .textContentType(.newPassword).submitLabel(.done)
+                        .onSubmit { Task { await confirm() } }
+                }
+            }
             Spacer(minLength: 0)
             Button {
-                if sent { dismiss() } else { Task { await send() } }
+                if done { dismiss() } else if sent { Task { await confirm() } } else { Task { await send() } }
             } label: {
-                if loading { ProgressView().tint(Color.lkBg) } else { Text(sent ? "Готово" : "Отправить ссылку") }
+                if loading { ProgressView().tint(Color.lkBg) }
+                else { Text(done ? "Готово" : sent ? "Сменить пароль" : "Отправить код") }
             }
             .buttonStyle(.lkPrimary).disabled(loading)
         }
@@ -301,9 +318,23 @@ private struct ResetPasswordSheet: View {
         defer { loading = false }
         do {
             try await store.repo.requestPasswordReset(email: e)
+            email = e
             withAnimation { sent = true }
         } catch {
             self.error = (error as? VaultError)?.message ?? "Не удалось отправить письмо"
+        }
+    }
+
+    private func confirm() async {
+        guard code.count == 6 else { error = "Введите код из 6 цифр"; return }
+        guard newPassword.count >= 8 else { error = "Пароль не короче 8 символов"; return }
+        error = nil; loading = true
+        defer { loading = false }
+        do {
+            try await store.repo.confirmPasswordReset(email: email, code: code, newPassword: newPassword)
+            withAnimation { done = true }
+        } catch {
+            self.error = (error as? VaultError)?.message ?? "Не удалось сменить пароль"
         }
     }
 }

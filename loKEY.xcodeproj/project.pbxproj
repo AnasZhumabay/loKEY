@@ -16,6 +16,7 @@
 		06A52C7F683AA4B6C3191D7E /* PDFPageRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D7604BA71845627B4346B0A /* PDFPageRenderer.swift */; };
 		0A54351D2F77E56D8C561575 /* CaseMemberDTO.json in Resources */ = {isa = PBXBuildFile; fileRef = 6965C5C7E4B3F794CD3C91F4 /* CaseMemberDTO.json */; };
 		0A90318A2B48C44EFA9C9A90 /* ScanEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 883AED2B3989E1C544FEB300 /* ScanEngine.swift */; };
+		0D30942E3D37CADD611E6989 /* ChatTimerShotsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77F4FE132E7218767610BFE2 /* ChatTimerShotsUITests.swift */; };
 		0DCC0269B3862F64102401E6 /* MockBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23E48835A5A1D3C07B62E41E /* MockBackend.swift */; };
 		109F24F36D804AAF1CAC97E7 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7398D0BED92C5A31BCBAEC0 /* Models.swift */; };
 		132E641EF1C3CCD36CDA4048 /* SharedCaseUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0622BF19A4F86A1336EF4EBA /* SharedCaseUI.swift */; };
@@ -306,6 +307,7 @@
 		76B26731F739E92F0C962081 /* PhotoEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoEditorView.swift; sourceTree = "<group>"; };
 		7770A04B78C285D4296C1766 /* ChatCryptoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatCryptoTests.swift; sourceTree = "<group>"; };
 		77D8C1A5F02E4B69EFA51585 /* BackupServiceImpl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupServiceImpl.swift; sourceTree = "<group>"; };
+		77F4FE132E7218767610BFE2 /* ChatTimerShotsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatTimerShotsUITests.swift; sourceTree = "<group>"; };
 		7802D292338B8B556337B99C /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		79788B7B62737D7D310E503C /* loKEYWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = loKEYWidgets.entitlements; sourceTree = "<group>"; };
 		7AD4E55B7E2621171957C3D9 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Localizable.strings; path = kk.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -689,6 +691,7 @@
 			isa = PBXGroup;
 			children = (
 				32D65E8DC6F8F1ED4B9E0453 /* CaseSectionsUITests.swift */,
+				77F4FE132E7218767610BFE2 /* ChatTimerShotsUITests.swift */,
 				89CA252C1CBC08AD6D92008F /* ChatUITests.swift */,
 				72B2F77724481F5CA74815B9 /* LanguageSwitchUITests.swift */,
 				0860BCD148B48A94100C44C2 /* LocalizationUITests.swift */,
@@ -1181,6 +1184,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				764D3153A9E550F4F1A8BF4C /* CaseSectionsUITests.swift in Sources */,
+				0D30942E3D37CADD611E6989 /* ChatTimerShotsUITests.swift in Sources */,
 				21B10A22026894D0E2F094B9 /* ChatUITests.swift in Sources */,
 				7F2E1F4498E4030B408EE608 /* LanguageSwitchUITests.swift in Sources */,
 				7D4BB5C979B340F143692E1C /* LocalizationUITests.swift in Sources */,
@@ -1383,6 +1387,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = loKEY;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Камера нужна, чтобы снимать документы сразу в зашифрованный кейс.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "loKEY использует Face ID, чтобы открывать ваши кейсы.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Доступ к фото нужен, чтобы добавлять снимки в кейс.";
@@ -1481,6 +1486,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = loKEY;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Камера нужна, чтобы снимать документы сразу в зашифрованный кейс.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "loKEY использует Face ID, чтобы открывать ваши кейсы.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Доступ к фото нужен, чтобы добавлять снимки в кейс.";

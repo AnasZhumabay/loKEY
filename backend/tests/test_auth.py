@@ -167,3 +167,22 @@ async def test_bearer_required_everywhere(client):
                          ("GET", "/v1/chat/messages"), ("POST", "/v1/security-events")]:
         r = await client.request(method, path, headers={"Authorization": "Basic abc"})
         assert r.status_code == 401 and r.json()["code"] == "unauthorized", path
+
+
+async def test_password_reset_flow(client, register, caplog):
+    import logging
+    import re
+    caplog.set_level(logging.WARNING, logger="lokey.mail")
+    u = await register()
+    email = (await u.req("GET", "/v1/account")).json()["email"]
+    assert (await client.post("/v1/auth/password-reset", json={"email": "nobody@example.com"})).status_code == 204
+    assert (await client.post("/v1/auth/password-reset", json={"email": email})).status_code == 204
+    code = re.search(r"Ваш код: (\d{6})", caplog.text).group(1)
+    bad = {"email": email, "code": "000000" if code != "000000" else "111111", "new_password": "newpassword1"}
+    assert (await client.post("/v1/auth/password-reset/confirm", json=bad)).status_code == 400
+    ok = {"email": email, "code": code, "new_password": "newpassword1"}
+    assert (await client.post("/v1/auth/password-reset/confirm", json=ok)).status_code == 204
+    assert (await client.post("/v1/auth/password-reset/confirm", json=ok)).status_code == 400  # one-time
+    assert (await u.req("GET", "/v1/account")).status_code == 401  # old sessions revoked
+    r = await client.post("/v1/auth/login", json={"identifier": email, "password": "newpassword1"})
+    assert r.status_code == 200

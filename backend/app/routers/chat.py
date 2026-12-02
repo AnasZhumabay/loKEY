@@ -40,6 +40,29 @@ async def register_identity(body: IdentityRequest, auth: CurrentAuth, db: DB):
     return chat_user(user)
 
 
+RESET_FRESH_LOGIN = timedelta(minutes=10)
+
+
+@router.put("/identity/reset", response_model=ChatUserDTO)
+async def reset_identity(body: IdentityRequest, auth: CurrentAuth, db: DB):
+    """Replace the chat key after a reinstall / new device (contract 1.4.0, additive).
+
+    Allowed only for a session created in the last 10 minutes, i.e. right after a full login
+    (password + MFA if enabled). A stolen long-lived token can't swap the key. Mail addressed to
+    the old key can't be decrypted any more, so it is dropped. Contacts notice the new key through
+    the safety number."""
+    if len(body.public_key) != 32:
+        raise ValidationFailed("Публичный ключ должен быть ровно 32 байта")
+    if utcnow() - auth.session.created_at > RESET_FRESH_LOGIN:
+        raise Forbidden("Для смены ключа чата войдите в аккаунт заново")
+    user = await db.get(User, auth.user.id, with_for_update=True)
+    if user.chat_identity_key != body.public_key:
+        user.chat_identity_key = body.public_key
+        await db.execute(delete(ChatMessage).where(ChatMessage.recipient_id == user.id))
+    await db.commit()
+    return chat_user(user)
+
+
 @router.get("/users/{user_id}", response_model=ChatUserDTO)
 async def find_user(user_id: str, auth: CurrentAuth, db: DB):
     u = await db.get(User, user_id)

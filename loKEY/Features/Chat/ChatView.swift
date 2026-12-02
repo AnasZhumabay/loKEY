@@ -204,7 +204,7 @@ struct ChatView: View {
     private func systemText(_ m: ChatMessage) -> Text {
         guard case .disappear(let s)? = m.system else { return Text(m.text) }
         if s == nil { return Text("Исчезающие сообщения: выкл") }
-        return Text("Исчезающие сообщения: \(Text(LocalizedStringKey(ChatDisappearPreset.title(for: s))))")
+        return Text(verbatim: trf("Исчезающие сообщения: %@", tr(ChatDisappearPreset.title(for: s))))
     }
 
     private func systemRow(_ m: ChatMessage) -> some View {
@@ -293,7 +293,7 @@ struct ChatView: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "timer").font(.system(size: 12, weight: .bold))
-                    Text("Таймер: \(Text(LocalizedStringKey(title)))").font(.lk(12, .bold))
+                    Text(verbatim: trf("Таймер: %@", tr(title))).font(.lk(12, .bold))
                 }
                 .foregroundStyle(effectiveTTL == nil ? Color.lkMuted : theme.accent).padding(.horizontal, 12).frame(height: 30)
                 .background((effectiveTTL == nil ? Color.white.opacity(0.07) : theme.accent.opacity(0.14)), in: Capsule())

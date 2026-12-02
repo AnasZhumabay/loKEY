@@ -170,6 +170,9 @@ actor VaultRepositoryImpl: VaultRepository {
         return s.account
     }
     func requestPasswordReset(email: String) async throws { try await mapped { try await api.auth.requestPasswordReset(email: email) } }
+    func confirmPasswordReset(email: String, code: String, newPassword: String) async throws {
+        try await mapped { try await api.auth.confirmPasswordReset(email: email, code: code, newPassword: newPassword) }
+    }
     func logout() async throws {
         // Счётчики неверных попыток НЕ сбрасываем: иначе выход и вход обнуляли бы защиту от перебора.
         unlocked.removeAll(); records.removeAll(); headers.removeAll(); fileIndex.removeAll()

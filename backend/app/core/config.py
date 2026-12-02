@@ -34,6 +34,15 @@ class Settings(BaseSettings):
     # Background cleanup (trash, orphans, expired chat/sessions); 0 = disabled (e.g. run `python -m app.jobs` by cron)
     cleanup_interval_seconds: int = 3600
 
+    # Email (password reset). Without smtp_host the code is only written to the server log in dev/test
+    # and nothing is sent in prod.
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: str | None = None  # secret: .env only
+    smtp_from: str = "loKEY <no-reply@lokey.app>"
+    password_reset_ttl_minutes: int = 15
+
     # Requests
     max_json_body_bytes: int = 12_000_000
 

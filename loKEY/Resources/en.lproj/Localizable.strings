@@ -1142,3 +1142,16 @@
 "Макс" = "Max";
 "/ мес" = "/ mo";
 "/ год" = "/ yr";
+"Введите код" = "Enter the code";
+"Пароль изменён" = "Password changed";
+"Войдите с новым паролем. Остальные устройства вышли из аккаунта." = "Sign in with the new password. Other devices have been signed out.";
+"Если такой аккаунт есть, мы отправили на %@ код из 6 цифр. Введите его и новый пароль." = "If this account exists, we sent a 6-digit code to %@. Enter it and a new password.";
+"Укажите email аккаунта — отправим код для сброса пароля. Ключи кейсов это не затрагивает." = "Enter your account email and we'll send a reset code. Case keys are not affected.";
+"Код из письма" = "Code from the email";
+"Новый пароль" = "New password";
+"не короче 8 символов" = "at least 8 characters";
+"Сменить пароль" = "Change password";
+"Отправить код" = "Send code";
+"Введите код из 6 цифр" = "Enter the 6-digit code";
+"Пароль не короче 8 символов" = "Password must be at least 8 characters";
+"Не удалось сменить пароль" = "Couldn't change the password";

@@ -3,7 +3,7 @@ import Observation
 
 enum AppConfig {
     /// true — приложение работает на локальной «заглушке бэкенда». false — на живом API.
-    static let useMocks = true
+    static let useMocks = false
     /// Заполнить демо-данными (4 кейса) при первом запуске в режиме моков.
     static let seedDemoData = true
     /// В моках Face ID «проходит» без настоящего датчика (удобно на симуляторе).
@@ -15,7 +15,7 @@ enum AppConfig {
         return false
         #endif
     }
-    static let apiBaseURL = URL(string: "https://api.lokey.example")!
+    static let apiBaseURL = URL(string: "https://jer3r1cc1u.loclx.io")!
     static let storageLimitBytes: Int64 = 5_000_000_000   // 5 ГБ (десятичные, как в iOS): бесплатный тариф
 }
 

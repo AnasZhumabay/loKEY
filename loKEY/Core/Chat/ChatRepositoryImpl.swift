@@ -90,7 +90,14 @@ actor ChatRepositoryImpl: ChatRepository, ChatKeyAgreement {
             identity = engine.generateIdentity()
         }
         guard let pub = identity?.publicKey else { throw ChatError.notReady }
-        _ = try await mapped { try await api.registerIdentity(publicKey: pub) }
+        do {
+            _ = try await api.registerIdentity(publicKey: pub)
+        } catch APIError.conflict {
+            // На сервере другой ключ (переустановка/новое устройство). Меняем его — сервер разрешит это только сразу после входа.
+            _ = try await mapped { try await api.resetIdentity(publicKey: pub) }
+        } catch {
+            _ = try await mapped { throw error }
+        }
         await loadHistory()
     }
 
