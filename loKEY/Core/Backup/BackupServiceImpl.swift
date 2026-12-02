@@ -20,7 +20,7 @@ final class BackupServiceImpl: BackupService, @unchecked Sendable {
 
     init(repo: VaultRepository, backupAPI: BackupAPI, events: SecurityEventAPI, cloud: CloudBackupStore,
          local: CloudBackupStore = LocalFolderBackupStore(),
-         kdfRounds: Int = BackupArchive.minimumRounds,
+         kdfRounds: Int = BackupArchive.defaultRounds,
          appVersion: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0",
          deviceName: String = "iPhone",
          defaults: UserDefaults = .standard) {
@@ -38,7 +38,7 @@ final class BackupServiceImpl: BackupService, @unchecked Sendable {
     func createBackup(destination: BackupDestination, passphrase: String,
                       progress: @escaping @Sendable (Double) -> Void) async throws -> BackupSummary {
         if await repo.isDecoy { throw BackupError.unavailable }
-        guard passphrase.count >= 10 else { throw BackupError.weakPassphrase }
+        guard BackupPassphrasePolicy.isAcceptable(passphrase) else { throw BackupError.weakPassphrase }
         if destination == .iCloud, !cloud.isAvailable { throw BackupError.iCloudUnavailable }
         let tracker = ProgressTracker(progress)
         tracker.report(0.02)
@@ -176,6 +176,10 @@ final class BackupServiceImpl: BackupService, @unchecked Sendable {
 
         var report = RestoreReport(restoredCases: 0, restoredFiles: 0, skippedLockedCases: manifest.skippedLockedCases,
                                    skippedFiles: [], warnings: [], newCaseIDs: [])
+        // F-15: копия с малым числом раундов KDF открывается, но её пароль перебирать дешевле. Сообщаем, чтобы пользователь пересоздал копию.
+        if reader.header.rounds < BackupArchive.minimumRounds {
+            report.warnings.append(tr("Эта копия создана со слабой защитой пароля. Создайте новую копию и удалите старую."))
+        }
         var map: [String: String] = [:]
         for c in manifest.cases {
             try Task.checkCancellation()

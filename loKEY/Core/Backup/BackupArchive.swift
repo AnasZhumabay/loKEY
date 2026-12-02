@@ -42,7 +42,12 @@ enum BackupArchive {
     static let currentVersion = 1
     static let saltLength = 16
     static let headerLength = 4 + 2 + 1 + 4 + 16
+    /// Ниже этого число раундов считается слабым: восстановление пройдёт, но с предупреждением (F-15).
     static let minimumRounds = 600_000
+    /// Новые копии создаются с этим числом раундов (F-14).
+    static let defaultRounds = 1_000_000
+    /// Верхний предел при чтении: крафтовый файл с огромным числом раундов иначе надолго занял бы процессор (F-15, локальный DoS).
+    static let maximumRounds = 2_000_000
     static let maxRecord = 512 * 1024 * 1024
 
     struct Header: Equatable, Sendable {
@@ -67,7 +72,7 @@ enum BackupArchive {
         guard version <= currentVersion else { throw BackupError.unsupportedVersion(version) }
         guard b[6] == 1 else { throw BackupError.notABackup }
         let rounds = Int(b[7]) << 24 | Int(b[8]) << 16 | Int(b[9]) << 8 | Int(b[10])
-        guard rounds >= 1, rounds <= 10_000_000 else { throw BackupError.notABackup }
+        guard rounds >= 1, rounds <= maximumRounds else { throw BackupError.notABackup }
         return Header(version: version, rounds: rounds, salt: Data(b[11..<27]))
     }
 
