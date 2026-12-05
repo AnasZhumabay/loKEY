@@ -48,7 +48,6 @@ struct SignatureSheet: View {
                 .padding(.bottom, 16)
         }
         .background(Color.lkBg.ignoresSafeArea())
-        .preferredColorScheme(.dark)
         .foregroundStyle(Color.lkText)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)

@@ -16,13 +16,23 @@ enum Route: Hashable {
     case addContact
     case safety(contactID: String)
     case inbox
+    // Настройки
+    case accountCenter
+    case archive
+    case blocked
+    case accessibility
+    case appearance
+    case help
+    case privacyCenter
+    case about
 }
 
 enum CaseIntent { case camera, upload }
 
 enum Cover: Identifiable {
     case newCase
-    var id: String { "newCase" }
+    case recap
+    var id: String { self == .newCase ? "newCase" : "recap" }
 }
 
 enum AppSheet: Identifiable {

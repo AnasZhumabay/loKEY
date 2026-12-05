@@ -31,7 +31,6 @@ struct PDFSaveSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.lkBg.ignoresSafeArea())
         .foregroundStyle(Color.lkText)
-        .preferredColorScheme(.dark)
         .presentationDetents([.height(phase == .choose ? 400 : 300)])
         .presentationDragIndicator(.hidden)
         .interactiveDismissDisabled(phase != .choose)

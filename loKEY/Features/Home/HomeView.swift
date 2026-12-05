@@ -22,10 +22,15 @@ struct HomeView: View {
     @State private var fileHits: [(file: VaultFile, caseName: String)] = []
     @State private var plateHidden = false
     @State private var chatThreads: [ChatThread] = []
+    @State private var recapSpin = false
+    @State private var pullRefreshing = false
+    /// Кейс, над которым сейчас держат перетаскиваемый файл.
+    @State private var dropTarget: String?
+    @State private var swallowed: [String: Int] = [:]
     @State private var inboxCount = 0
     @State private var searchTask: Task<Void, Never>?
 
-    private var cases: [VaultCase] { store.cases }
+    private var cases: [VaultCase] { store.activeCases }
 
     private func count(_ f: CaseFilter) -> Int { cases.filter { matches($0, f) }.count }
     private func matches(_ c: VaultCase, _ f: CaseFilter) -> Bool {
@@ -63,7 +68,8 @@ struct HomeView: View {
             loaded = true
             await loadRecents()
             while !Task.isCancelled {
-                let t = await store.chat.threads()
+                let blocked = store.blockedContactIDs
+                let t = await store.chat.threads().filter { !blocked.contains($0.id) }
                 if t != chatThreads { withAnimation(LKMotion.snappy) { chatThreads = t } }
                 let n = InboxStore.pendingCount()
                 if n != inboxCount { withAnimation(LKMotion.spring) { inboxCount = n } }
@@ -77,7 +83,7 @@ struct HomeView: View {
             switch chooser {
             case .camera: ForEach(store.unlockedCases) { c in Button(c.name) { go(.camera, to: c) } }
             case .upload: ForEach(store.unlockedCases) { c in Button(c.name) { go(.upload, to: c) } }
-            case .unlock: ForEach(store.cases.filter { !$0.isUnlocked }) { c in Button(c.name) { router.push(.unlock(caseID: c.id)) } }
+            case .unlock: ForEach(store.activeCases.filter { !$0.isUnlocked }) { c in Button(c.name) { router.push(.unlock(caseID: c.id)) } }
             case nil: EmptyView()
             }
             Button("Отмена", role: .cancel) {}
@@ -101,12 +107,24 @@ struct HomeView: View {
     private var mainScroll: some View {
         ScrollView {
             VStack(spacing: 16) {
+                PullKeyHeader(refreshing: pullRefreshing) {
+                    Task {
+                        withAnimation(LKMotion.spring) { pullRefreshing = true }
+                        await store.refreshCases()
+                        await loadRecents()
+                        try? await Task.sleep(for: .milliseconds(400))
+                        Haptics.success()
+                        withAnimation(LKMotion.spring) { pullRefreshing = false }
+                    }
+                }
+                .padding(.bottom, pullRefreshing ? 40 : -16)
                 header
                 greeting
                 if searching { searchField }
                 if searching && !query.isEmpty { fileResults }
                 hero
                 quickActions
+                if !searching && RecapSeason.isOpen() { recapCard }
                 if !searching && inboxCount > 0 { inboxCard }
                 if !searching { chatStrip }
                 if !searching { securityPlate }
@@ -122,7 +140,7 @@ struct HomeView: View {
                         .font(.lk(14, .semibold)).foregroundStyle(Color.lkMuted)
                         .frame(maxWidth: .infinity).padding(.vertical, 28)
                         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.14), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+                            .strokeBorder(Color.lkInk.opacity(0.14), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
                 } else {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                         ForEach(Array(visible.enumerated()), id: \.element.id) { i, c in caseCard(c).lkZoomSource(c.id).lkAppear(i) }
@@ -131,9 +149,9 @@ struct HomeView: View {
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 124)
         }
+        .coordinateSpace(name: "lkPullScroll")
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
-        .refreshable { await store.refreshCases() }
     }
 
     private var header: some View {
@@ -181,7 +199,7 @@ struct HomeView: View {
             }
         }
         .padding(.horizontal, 16).frame(height: 48)
-        .lkCard(radius: 16, stroke: Color.white.opacity(0.1))
+        .lkCard(radius: 16, stroke: Color.lkInk.opacity(0.1))
         .transition(.opacity)
     }
 
@@ -274,7 +292,7 @@ struct HomeView: View {
             Button { router.tab = .settings } label: {
                 HStack(spacing: 14) {
                     ZStack {
-                        Circle().stroke(Color.white.opacity(0.1), lineWidth: 4)
+                        Circle().stroke(Color.lkInk.opacity(0.1), lineWidth: 4)
                         Circle().trim(from: 0, to: score).stroke(Color.lkWarn, style: StrokeStyle(lineWidth: 4, lineCap: .round)).rotationEffect(.degrees(-90))
                         Image(systemName: "shield.lefthalf.filled").font(.system(size: 14, weight: .bold)).foregroundStyle(Color.lkWarn)
                     }
@@ -318,6 +336,10 @@ struct HomeView: View {
                             .lkCard(radius: 20)
                         }
                         .buttonStyle(LKPressStyle(scale: 0.96))
+                        .draggable(r.file.id) {
+                            Image(systemName: r.file.kind.systemName).font(.system(size: 22, weight: .bold)).foregroundStyle(r.file.kind.tint)
+                                .frame(width: 64, height: 64).background(Color.lkCard, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        }
                         .lkAppear(i)
                     }
                 }
@@ -349,7 +371,7 @@ struct HomeView: View {
                             .padding(.vertical, 8).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        if i < min(fileHits.count, 8) - 1 { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1).padding(.leading, 46) }
+                        if i < min(fileHits.count, 8) - 1 { Rectangle().fill(Color.lkInk.opacity(0.06)).frame(height: 1).padding(.leading, 46) }
                     }
                 }
                 .padding(.horizontal, 12).lkCard(radius: 20)
@@ -483,6 +505,34 @@ struct HomeView: View {
 
     // MARK: Быстрые действия
 
+    /// «Итоги года»: с 1 декабря по 15 января.
+    private var recapCard: some View {
+        Button { router.cover = .recap } label: {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle().stroke(Color.white.opacity(0.35), style: StrokeStyle(lineWidth: 3, dash: [2, 5]))
+                        .frame(width: 50, height: 50).rotationEffect(.degrees(recapSpin ? 360 : 0))
+                    Image(systemName: "sparkles").font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: trf("Твой %lld под замком", RecapSeason.year())).font(.lk(17, .heavy)).foregroundStyle(.white)
+                    Text("Итоги года в loKEY — посмотреть").font(.lk(13, .semibold)).foregroundStyle(.white.opacity(0.8))
+                }
+                Spacer(minLength: 6)
+                Image(systemName: "play.fill").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0x0E1115))
+                    .frame(width: 36, height: 36).background(Color.white, in: Circle())
+            }
+            .padding(16)
+            .background(LinearGradient(colors: [Color(hex: 0x1E6E69), Color(hex: 0x5B44C9)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.white.opacity(0.18), lineWidth: 1))
+            .shadow(color: Color(hex: 0x3EC6BE).opacity(0.25), radius: 16, y: 6)
+        }
+        .buttonStyle(LKPressStyle(scale: 0.97))
+        .accessibilityLabel(trf("Итоги %lld года в loKEY", RecapSeason.year()))
+        .onAppear { if !LKA11y.reduceMotion { withAnimation(.linear(duration: 14).repeatForever(autoreverses: false)) { recapSpin = true } } }
+    }
+
     private var quickActions: some View {
         HStack(spacing: 10) {
             quick("camera", "Камера") { quickTarget(.camera) }
@@ -596,6 +646,31 @@ struct HomeView: View {
                     .fill(tint).frame(height: 3).padding(.horizontal, 14)
             }
             .lkCard(radius: 24, stroke: c.isUnlocked ? Color.lkAccent.opacity(0.3) : Color.lkBorderSoft)
+            .overlay {
+                LockWaveStamp(trigger: store.lockWave, delay: Double(visible.firstIndex { $0.id == c.id } ?? 0) * 0.08)
+            }
+            // кейс «открывает рот», когда над ним держат файл, и «проглатывает» его
+            .overlay {
+                if dropTarget == c.id {
+                    RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.lkAccent, style: StrokeStyle(lineWidth: 2.5, dash: [7, 5]))
+                        .overlay(Image(systemName: c.isUnlocked ? "tray.and.arrow.down.fill" : "lock.fill")
+                            .font(.system(size: 30, weight: .bold)).foregroundStyle(Color.lkAccent)
+                            .symbolEffect(.bounce, options: .repeating, value: dropTarget))
+                        .transition(.opacity)
+                }
+            }
+            .scaleEffect(dropTarget == c.id ? 1.06 : 1)
+            .animation(.spring(response: 0.3, dampingFraction: 0.55), value: dropTarget)
+            .keyframeAnimator(initialValue: 1.0, trigger: swallowed[c.id] ?? 0) { v, s in v.scaleEffect(s) } keyframes: { _ in
+                SpringKeyframe(0.9, duration: 0.12)
+                SpringKeyframe(1.08, duration: 0.18)
+                SpringKeyframe(1, duration: 0.3, spring: .bouncy)
+            }
+            .dropDestination(for: String.self) { ids, _ in
+                moveDropped(ids, to: c)
+            } isTargeted: { on in
+                if on { dropTarget = c.id } else if dropTarget == c.id { dropTarget = nil }
+            }
             .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
         .buttonStyle(LKPressStyle())
@@ -609,6 +684,11 @@ struct HomeView: View {
             } else {
                 Button { router.push(.unlock(caseID: c.id)) } label: { Label("Открыть", systemImage: "lock.open") }
             }
+            Button {
+                Haptics.soft()
+                withAnimation(LKMotion.spring) { store.setArchived(true, caseID: c.id) }
+                store.showToast(trf("«%@» в архиве · Настройки → Архив", c.name))
+            } label: { Label("В архив", systemImage: "archivebox") }
             Button(role: .destructive) { router.sheet = .deleteCase(caseID: c.id) } label: { Label("Удалить", systemImage: "trash") }
         }
         .accessibilityElement(children: .combine)
@@ -621,6 +701,29 @@ struct HomeView: View {
         if b == 1 { return "файл" }
         if b >= 2 && b <= 4 { return "файла" }
         return "файлов"
+    }
+
+    /// Перенос файла, брошенного на карточку кейса.
+    private func moveDropped(_ ids: [String], to c: VaultCase) -> Bool {
+        dropTarget = nil
+        let files = recents.map(\.file).filter { ids.contains($0.id) && $0.caseID != c.id }
+        guard !files.isEmpty else { return false }
+        guard c.isUnlocked else {
+            Haptics.warning()
+            store.showToast(trf("Сначала откройте «%@»", c.name))
+            return false
+        }
+        swallowed[c.id, default: 0] += 1
+        Haptics.success()
+        Task {
+            do {
+                try await store.repo.moveFiles(ids: files.map(\.id), toCaseID: c.id)
+                await store.refreshCases()
+                await loadRecents()
+                store.showToast(trf("Перемещено в «%@»", c.name))
+            } catch { store.showError(error) }
+        }
+        return true
     }
 
     private func toggleFavorite(_ c: VaultCase) {
@@ -671,7 +774,7 @@ struct HomeView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     ZStack {
-                        Circle().strokeBorder(Color.white.opacity(0.12), style: StrokeStyle(lineWidth: 1, dash: [4, 4])).frame(width: 270, height: 270)
+                        Circle().strokeBorder(Color.lkInk.opacity(0.12), style: StrokeStyle(lineWidth: 1, dash: [4, 4])).frame(width: 270, height: 270)
                         Circle().strokeBorder(Color.lkAccent.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 4])).frame(width: 190, height: 190)
                         BrandMark().frame(width: 84)
                             .frame(width: 150, height: 150)
@@ -684,7 +787,7 @@ struct HomeView: View {
                     VStack(spacing: 10) {
                         Text("Здесь пока пусто").font(.lk(30, .heavy)).tracking(-0.9).multilineTextAlignment(.center)
                         Text("Создайте первый кейс, и у него появится личный ключ. Всё остальное мы зашифруем сами.")
-                            .font(.lk(16, .medium)).foregroundStyle(Color(hex: 0xA9B0B8)).lineSpacing(3)
+                            .font(.lk(16, .medium)).foregroundStyle(Color.lkSub).lineSpacing(3)
                             .multilineTextAlignment(.center)
                     }
                     .padding(.horizontal, 28)

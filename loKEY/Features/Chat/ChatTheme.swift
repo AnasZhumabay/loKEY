@@ -9,14 +9,22 @@ struct ChatTheme: Identifiable, Equatable {
     let accent: Color
     let onMine: Color
 
+    /// Фон и акцент подстраиваются под тему (светлая / тёмная): акценты в светлой темнее, чтобы читаться на светлом фоне.
     static let all: [ChatTheme] = [
-        .init(id: "teal", name: "Бирюза", mine: [Color.lkAccent, Color.lkAccentDim], wallpaper: [Color(hex: 0x0E1115), Color(hex: 0x0E2A2A)], accent: .lkAccent, onMine: Color.lkBg),
-        .init(id: "violet", name: "Фиалка", mine: [Color(hex: 0x9B8CFF), Color(hex: 0x5B4BD6)], wallpaper: [Color(hex: 0x0E1115), Color(hex: 0x1D1740)], accent: Color(hex: 0x9B8CFF), onMine: .white),
-        .init(id: "sunset", name: "Закат", mine: [Color(hex: 0xFF9A5A), Color(hex: 0xF0577A)], wallpaper: [Color(hex: 0x0E1115), Color(hex: 0x2E1522)], accent: Color(hex: 0xFF8A5A), onMine: .white),
-        .init(id: "ocean", name: "Океан", mine: [Color(hex: 0x4DA3FF), Color(hex: 0x2F5BFF)], wallpaper: [Color(hex: 0x0E1115), Color(hex: 0x0F1F3A)], accent: Color(hex: 0x4DA3FF), onMine: .white),
-        .init(id: "mint", name: "Мята", mine: [Color(hex: 0x6FE8B0), Color(hex: 0x2BB38A)], wallpaper: [Color(hex: 0x0E1115), Color(hex: 0x0E2A22)], accent: Color(hex: 0x6FE8B0), onMine: Color.lkBg),
-        .init(id: "rose", name: "Роза", mine: [Color(hex: 0xFF7EB6), Color(hex: 0xD946A8)], wallpaper: [Color(hex: 0x0E1115), Color(hex: 0x2C1426)], accent: Color(hex: 0xFF7EB6), onMine: .white),
-        .init(id: "night", name: "Ночь", mine: [Color(hex: 0xA9B0B8), Color(hex: 0x636B76)], wallpaper: [Color(hex: 0x0E1115), Color(hex: 0x171B22)], accent: Color(hex: 0xA9B0B8), onMine: Color.lkBg),
+        .init(id: "teal", name: "Бирюза", mine: [Color.lkAccent, Color.lkAccentDim],
+              wallpaper: [Color.lkBg, Color(light: 0xDDF1EF, dark: 0x0E2A2A)], accent: .lkAccent, onMine: Color.lkBg),
+        .init(id: "violet", name: "Фиалка", mine: [Color(hex: 0x9B8CFF), Color(hex: 0x5B4BD6)],
+              wallpaper: [Color.lkBg, Color(light: 0xE8E4FB, dark: 0x1D1740)], accent: Color(light: 0x5B4BD6, dark: 0x9B8CFF), onMine: .white),
+        .init(id: "sunset", name: "Закат", mine: [Color(hex: 0xFF9A5A), Color(hex: 0xF0577A)],
+              wallpaper: [Color.lkBg, Color(light: 0xFBE4E0, dark: 0x2E1522)], accent: Color(light: 0xB8461C, dark: 0xFF8A5A), onMine: .white),
+        .init(id: "ocean", name: "Океан", mine: [Color(hex: 0x4DA3FF), Color(hex: 0x2F5BFF)],
+              wallpaper: [Color.lkBg, Color(light: 0xE0E9FB, dark: 0x0F1F3A)], accent: Color(light: 0x2A55E0, dark: 0x4DA3FF), onMine: .white),
+        .init(id: "mint", name: "Мята", mine: [Color(hex: 0x6FE8B0), Color(hex: 0x2BB38A)],
+              wallpaper: [Color.lkBg, Color(light: 0xDDF3E8, dark: 0x0E2A22)], accent: Color(light: 0x157A52, dark: 0x6FE8B0), onMine: Color(hex: 0x0E1115)),
+        .init(id: "rose", name: "Роза", mine: [Color(hex: 0xFF7EB6), Color(hex: 0xD946A8)],
+              wallpaper: [Color.lkBg, Color(light: 0xFAE2EE, dark: 0x2C1426)], accent: Color(light: 0xB52E78, dark: 0xFF7EB6), onMine: .white),
+        .init(id: "night", name: "Ночь", mine: [Color(light: 0x6B7480, dark: 0xA9B0B8), Color(light: 0x4A525D, dark: 0x636B76)],
+              wallpaper: [Color.lkBg, Color(light: 0xE7E9EC, dark: 0x171B22)], accent: Color(light: 0x4A525D, dark: 0xA9B0B8), onMine: Color.lkBg),
     ]
     static func by(_ id: String?) -> ChatTheme { all.first { $0.id == id } ?? all[0] }
 

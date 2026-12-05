@@ -7,13 +7,20 @@ enum LKMotion {
     static let soft = Animation.easeOut(duration: 0.45)
 }
 
+/// Настройки «Специальных возможностей» внутри приложения (дополняют системные).
+enum LKA11y {
+    nonisolated(unsafe) static var reduceMotion = false
+    nonisolated(unsafe) static var haptics = true
+}
+
 /// Плавное появление списка: снизу вверх с задержкой по индексу.
 private struct LKAppear: ViewModifier {
     let index: Int
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduce
     func body(content: Content) -> some View {
-        content
+        let reduce = reduce || LKA11y.reduceMotion
+        return content
             .opacity(shown || reduce ? 1 : 0)
             .offset(y: shown || reduce ? 0 : 18)
             .scaleEffect(shown || reduce ? 1 : 0.97)
@@ -32,7 +39,7 @@ struct LKPressStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? scale : 1)
             .brightness(configuration.isPressed ? 0.04 : 0)
             .animation(.spring(response: 0.25, dampingFraction: 0.65), value: configuration.isPressed)
-            .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: configuration.isPressed) { old, new in !old && new }
+            .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: configuration.isPressed) { old, new in LKA11y.haptics && !old && new }
     }
 }
 

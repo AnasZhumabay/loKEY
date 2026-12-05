@@ -203,9 +203,9 @@ final class DecoyVault {
     }
 
     // MARK: Сводки
-    func storageUsage() -> StorageUsage {
+    func storageUsage(limitBytes: Int64? = nil) -> StorageUsage {
         let per = cases.map { c in CaseStorage(caseID: c.id, name: c.name, level: c.level, bytes: refreshed(c).bytes) }
-        return StorageUsage(usedBytes: per.reduce(0) { $0 + $1.bytes }, limitBytes: AppConfig.storageLimitBytes, perCase: per)
+        return StorageUsage(usedBytes: per.reduce(0) { $0 + $1.bytes }, limitBytes: limitBytes ?? AppConfig.storageLimitBytes, perCase: per)
     }
     func auditLog(limit: Int) -> [AuditEvent] {
         let ev = cases.flatMap { c in

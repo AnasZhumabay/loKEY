@@ -55,7 +55,8 @@ struct ChatListView: View {
         .task {
             while !Task.isCancelled {
                 await store.refreshChat()
-                let t = await store.chat.threads()
+                let blocked = store.blockedContactIDs
+                let t = await store.chat.threads().filter { !blocked.contains($0.id) }
                 withAnimation(LKMotion.snappy) { threads = t; loaded = true }
                 try? await Task.sleep(for: .seconds(1.5))
             }
@@ -96,7 +97,7 @@ struct ChatListView: View {
             }
         }
         .padding(.horizontal, 14).frame(height: 44)
-        .background(Color.white.opacity(0.07), in: Capsule())
+        .background(Color.lkInk.opacity(0.07), in: Capsule())
         .overlay(Capsule().stroke(searchFocused ? Color.lkAccent.opacity(0.6) : .clear, lineWidth: 1.5))
         .animation(LKMotion.snappy, value: searchFocused)
     }
@@ -121,7 +122,7 @@ struct ChatListView: View {
                             ZStack(alignment: .bottomTrailing) {
                                 ChatAvatar(name: t.contact.name, size: 58)
                                     .padding(3)
-                                    .overlay(Circle().stroke(t.unread > 0 ? AnyShapeStyle(LinearGradient(colors: [.lkAccent, .lkPurple], startPoint: .topLeading, endPoint: .bottomTrailing)) : AnyShapeStyle(Color.white.opacity(0.1)), lineWidth: 2.5))
+                                    .overlay(Circle().stroke(t.unread > 0 ? AnyShapeStyle(LinearGradient(colors: [.lkAccent, .lkPurple], startPoint: .topLeading, endPoint: .bottomTrailing)) : AnyShapeStyle(Color.lkInk.opacity(0.1)), lineWidth: 2.5))
                                 if t.contact.verified {
                                     Image(systemName: "checkmark.seal.fill").font(.system(size: 14)).foregroundStyle(Color.lkAccent)
                                         .background(Circle().fill(Color.lkBg).padding(-1))

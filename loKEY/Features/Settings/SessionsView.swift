@@ -50,7 +50,7 @@ struct SessionsView: View {
                         .font(.lk(13, .medium)).foregroundStyle(Color.lkMuted)
                     VStack(spacing: 0) {
                         ForEach(Array(sessions.enumerated()), id: \.element.id) { i, s in
-                            if i > 0 { Rectangle().fill(Color.white.opacity(0.05)).frame(height: 1) }
+                            if i > 0 { Rectangle().fill(Color.lkInk.opacity(0.05)).frame(height: 1) }
                             row(s).lkAppear(i)
                         }
                     }

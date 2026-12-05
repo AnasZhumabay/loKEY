@@ -10,6 +10,8 @@ protocol VaultRepository: Sendable {
     func login(identifier: String, password: String) async throws -> LoginOutcome
     func verifyMFA(challengeId: String, code: String) async throws -> AccountDTO
     func requestPasswordReset(email: String) async throws
+    /// Шаг 2: код из письма и новый пароль.
+    func confirmPasswordReset(email: String, code: String, newPassword: String) async throws
     func logout() async throws
 
     // MARK: Аккаунт

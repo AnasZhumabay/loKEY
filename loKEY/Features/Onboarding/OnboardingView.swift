@@ -14,6 +14,7 @@ struct OnboardingView: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
+            TravelKey(index: flow.index, count: OnboardingPage.count).padding(.horizontal, 24).padding(.bottom, 4)
             TabView(selection: pageBinding) {
                 WelcomePage().tag(OnboardingPage.welcome.rawValue)
                 CipherPage().tag(OnboardingPage.cipher.rawValue)
@@ -66,7 +67,7 @@ struct OnboardingView: View {
                         Image(systemName: "chevron.left").font(.system(size: 17, weight: .heavy))
                             .foregroundStyle(Color.lkText)
                             .frame(width: 56, height: 56)
-                            .overlay(Circle().stroke(Color.white.opacity(0.14), lineWidth: 1))
+                            .overlay(Circle().stroke(Color.lkInk.opacity(0.14), lineWidth: 1))
                     }
                     .buttonStyle(LKPressStyle(scale: 0.92))
                     .accessibilityLabel("Назад")

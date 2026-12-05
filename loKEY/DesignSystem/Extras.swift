@@ -10,10 +10,10 @@ struct LKSkeletonRows: View {
         VStack(spacing: 10) {
             ForEach(0..<count, id: \.self) { i in
                 HStack(spacing: 12) {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.06)).frame(width: 46, height: 46)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.lkInk.opacity(0.06)).frame(width: 46, height: 46)
                     VStack(alignment: .leading, spacing: 8) {
-                        RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.08)).frame(width: 150 + CGFloat((i * 37) % 70), height: 12)
-                        RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.05)).frame(width: 90, height: 10)
+                        RoundedRectangle(cornerRadius: 5).fill(Color.lkInk.opacity(0.08)).frame(width: 150 + CGFloat((i * 37) % 70), height: 12)
+                        RoundedRectangle(cornerRadius: 5).fill(Color.lkInk.opacity(0.05)).frame(width: 90, height: 10)
                     }
                     Spacer()
                 }

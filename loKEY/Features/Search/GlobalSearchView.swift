@@ -82,7 +82,7 @@ struct GlobalSearchView: View {
                 }
             }
             .padding(.leading, 14).padding(.trailing, query.isEmpty ? 14 : 0).frame(height: 48)
-            .lkCard(radius: 16, stroke: Color.white.opacity(0.1))
+            .lkCard(radius: 16, stroke: Color.lkInk.opacity(0.1))
         }
         .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 8)
     }
@@ -122,7 +122,7 @@ struct GlobalSearchView: View {
                         }
                         .buttonStyle(.plain)
                         .lkAppear(i)
-                        if i < recents.count - 1 { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1).padding(.leading, 48) }
+                        if i < recents.count - 1 { Rectangle().fill(Color.lkInk.opacity(0.06)).frame(height: 1).padding(.leading, 48) }
                     }
                 }
                 .padding(.horizontal, 12).lkCard(radius: 20)
@@ -144,7 +144,7 @@ struct GlobalSearchView: View {
                             HStack(spacing: 12) {
                                 Image(systemName: c.icon.systemName).font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(c.isUnlocked ? Color.lkAccent : Color.lkText2)
-                                    .frame(width: 36, height: 36).background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .frame(width: 36, height: 36).background(Color.lkInk.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 Text(highlighted(c.name, font: .lk(15, .bold), color: .lkText)).lineLimit(1)
                                 Spacer()
                                 Image(systemName: c.isUnlocked ? "chevron.right" : "lock.fill").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.lkMuted)
@@ -153,7 +153,7 @@ struct GlobalSearchView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(c.name + ", " + tr(c.isUnlocked ? "открыт" : "закрыт"))
-                        if i < caseMatches.count - 1 { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1).padding(.leading, 48) }
+                        if i < caseMatches.count - 1 { Rectangle().fill(Color.lkInk.opacity(0.06)).frame(height: 1).padding(.leading, 48) }
                     }
                 }
                 .padding(.horizontal, 12).lkCard(radius: 20)
@@ -178,7 +178,7 @@ struct GlobalSearchView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(g.hits.enumerated()), id: \.element.id) { i, h in
                         hitRow(h)
-                        if i < g.hits.count - 1 { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1).padding(.leading, 48) }
+                        if i < g.hits.count - 1 { Rectangle().fill(Color.lkInk.opacity(0.06)).frame(height: 1).padding(.leading, 48) }
                     }
                 }
                 .padding(.horizontal, 12).lkCard(radius: 20)

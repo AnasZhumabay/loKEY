@@ -12,6 +12,8 @@ struct CaseView: View {
     enum Extra: String, CaseIterable { case all = "Все", fav = "Избранное", offline = "Офлайн" }
 
     @State private var files: [VaultFile] = []
+    /// Файлы, которые прямо сейчас «сминаются» по пути в корзину.
+    @State private var crumpling: Set<String> = []
     @State private var loading = true
     @State private var loadError: String?
     @State private var search = ""
@@ -238,7 +240,7 @@ struct CaseView: View {
                 }
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.08))
+                        Capsule().fill(Color.lkInk.opacity(0.08))
                         Capsule().fill(LinearGradient(colors: [barColor.opacity(0.6), barColor], startPoint: .leading, endPoint: .trailing))
                             .frame(width: max(6, g.size.width * fraction))
                             .shadow(color: barColor.opacity(0.6), radius: warn ? 6 : 3)
@@ -277,8 +279,8 @@ struct CaseView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.05), lineWidth: 1))
+        .background(Color(light: 0xE9ECEF, dark: 0x0A0C0F), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.lkInk.opacity(0.05), lineWidth: 1))
         .animation(LKMotion.spring, value: value)
     }
 
@@ -295,7 +297,7 @@ struct CaseView: View {
         }
         .padding(.horizontal, 14).frame(minHeight: 48)
         .background(Color.lkCard, in: Capsule())
-        .overlay(Capsule().stroke(searchFocused ? Color.lkAccent.opacity(0.7) : Color.white.opacity(0.1), lineWidth: searchFocused ? 1.5 : 1))
+        .overlay(Capsule().stroke(searchFocused ? Color.lkAccent.opacity(0.7) : Color.lkInk.opacity(0.1), lineWidth: searchFocused ? 1.5 : 1))
         .shadow(color: Color.lkAccent.opacity(searchFocused ? 0.25 : 0), radius: 10)
         .animation(LKMotion.snappy, value: searchFocused)
     }
@@ -313,7 +315,7 @@ struct CaseView: View {
                 } label: {
                     Image(systemName: filter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                         .font(.system(size: 17, weight: .semibold)).foregroundStyle(filter == .all ? Color.lkText2 : Color.lkAccent)
-                        .frame(width: 48, height: 48).background(Color.lkCard, in: Circle()).overlay(Circle().stroke(Color.white.opacity(0.1), lineWidth: 1))
+                        .frame(width: 48, height: 48).background(Color.lkCard, in: Circle()).overlay(Circle().stroke(Color.lkInk.opacity(0.1), lineWidth: 1))
                 }
                 .accessibilityLabel("Фильтр")
             }
@@ -403,6 +405,7 @@ struct CaseView: View {
             .overlay { if isSel { RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.lkAccent, lineWidth: 3) } }
         }
         .buttonStyle(LKPressStyle(scale: 0.96))
+        .lkCrumple(crumpling.contains(f.id))
         .contextMenu {
             Button { toggleFav(f) } label: { Label(tr(f.favorite ? "Убрать из избранного" : "В избранное"), systemImage: "star") }
             Button { withAnimation(LKMotion.snappy) { selecting = true; selected = [f.id] }; Haptics.soft() } label: { Label("Выбрать", systemImage: "checkmark.circle") }
@@ -460,6 +463,7 @@ struct CaseView: View {
                 .background(LinearGradient(colors: [tint.opacity(0.22), tint.opacity(0.07)], startPoint: .top, endPoint: .bottom),
                             in: RoundedRectangle(cornerRadius: 15, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(tint.opacity(0.25), lineWidth: 1))
+                .overlay { if hot { EncryptFlash().transition(.opacity) } }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(scramble(f.name))
                         .font(rev < 1 ? .lkMono(15, .semibold) : .lk(16, .bold))
@@ -491,6 +495,7 @@ struct CaseView: View {
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(LKPressStyle(scale: 0.975))
+        .lkCrumple(crumpling.contains(f.id))
         .animation(LKMotion.snappy, value: selecting)
         .contextMenu {
             Button { toggleFav(f) } label: { Label(tr(f.favorite ? "Убрать из избранного" : "В избранное"), systemImage: "star") }
@@ -517,7 +522,10 @@ struct CaseView: View {
             do {
                 try await store.repo.trashFiles(ids: [f.id])
                 Haptics.warning()
+                crumpling.insert(f.id)
+                try? await Task.sleep(for: .milliseconds(450))
                 withAnimation(LKMotion.spring) { files.removeAll { $0.id == f.id } }
+                crumpling.remove(f.id)
                 await store.refreshCases()
                 store.showToast("Файл в корзине")
             } catch { store.showError(error) }
@@ -702,6 +710,10 @@ struct CaseView: View {
         Task {
             do {
                 try await store.repo.trashFiles(ids: ids)
+                Haptics.warning()
+                crumpling.formUnion(ids)
+                try? await Task.sleep(for: .milliseconds(450))
+                crumpling.subtract(ids)
                 await store.refreshCases()
                 selected = []; selecting = false
                 await reload()

@@ -64,6 +64,7 @@ struct TrashView: View {
             Spacer()
             VStack(spacing: 12) {
                 Image(systemName: "trash").font(.system(size: 40, weight: .light)).foregroundStyle(Color.lkMuted)
+                    .modifier(LKSwing())
                 Text("Корзина пуста").font(.lk(20, .heavy))
                 Text(verbatim: trf("Удалённые файлы хранятся здесь %lld дней.", Self.retentionDays))
                     .font(.lk(14, .medium)).foregroundStyle(Color.lkMuted).multilineTextAlignment(.center)
