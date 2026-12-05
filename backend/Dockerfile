@@ -18,5 +18,8 @@ COPY migrations ./migrations
 RUN useradd --system --uid 10001 lokey && mkdir -p /data/blobs && chown -R lokey /data
 USER lokey
 
+# Blobs live on the volume mounted at /data (server: /data/blobs). DB password and secret key come from
+# POSTGRES_PASSWORD and LOKEY_SECRET_KEY at run time; nothing secret is baked into the image.
+ENV LOKEY_BLOB_DIR=/data/blobs
 EXPOSE 8080
 CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8080 --proxy-headers --no-server-header --no-access-log"]

@@ -15,18 +15,21 @@ npm test                                    # криптотесты совме�
 npm run build                               # dist/
 ```
 
-## Выкладка на домен (тот же сервер, что и API)
+## Выкладка (Firebase Hosting)
 
-Сайт и API живут на одном домене: Caddy отдаёт сайт, а `/v1/*` и `/health/*` проксирует в api.
-Образ Caddy с собранным сайтом строится из `web/Dockerfile` (на сервере Node не нужен).
+Сайт: https://app.lo-key.org (Firebase Hosting, проект `lo-key-516005`). API на отдельном домене,
+бэкенд разрешает CORS для `https://app.lo-key.org` (`LOKEY_CORS_ORIGINS`).
 
-1. DNS: A/AAAA-запись домена указывает на сервер.
-2. На сервере в `backend/.env` задать `LOKEY_DOMAIN=ваш-домен` (и остальные `[PLACEHOLDER]` из `.env.prod.example`).
-3. `cd backend && docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`
-4. Caddy сам получит сертификат Let's Encrypt. Сайт: `https://ваш-домен`, API: `https://ваш-домен/v1/...`
-5. В iOS: `AppConfig.apiBaseURL = URL(string: "https://ваш-домен")!` (`loKEY/App/AppStore.swift`).
+Адрес API берётся из конфига, в коде его нет: `VITE_API_BASE` в `.env.production` (https://api.lo-key.org)
+и `.env.staging` (https://staging-api.lo-key.org). Без него сборка падает.
 
-CSP строгая (`backend/deploy/Caddyfile`): только свои скрипты; `blob:` нужен для показа расшифрованных фото, видео и PDF.
+    npm ci
+    npm run build            # боевая → dist/
+    npm run build:staging    # тестовая → dist/
+    firebase deploy --only hosting
+
+`firebase.json`: SPA-перенаправление на `index.html`, строгая CSP (только свои скрипты, `connect-src` — сам сайт
+и API; `blob:` нужен для показа расшифрованных фото, видео и PDF), долгий кэш для `/assets` и `/fonts`.
 
 ## Как устроено
 

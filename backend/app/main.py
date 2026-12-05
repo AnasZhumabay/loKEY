@@ -4,6 +4,7 @@ import logging
 import re
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app import CONTRACT_VERSION
 from app.core.bodylimit import BodyLimitMiddleware
@@ -58,6 +59,19 @@ def create_app() -> FastAPI:
 
     app.add_middleware(BodyLimitMiddleware, max_bytes=settings.max_json_body_bytes,
                        exempt_method="PUT", exempt_path=_STREAMED)
+
+    # Added last, so it is the outermost layer: preflights and error replies (413 above) carry CORS headers too.
+    if settings.cors_origin_list:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origin_list,
+            allow_credentials=False,  # Bearer tokens only, no cookies
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+            allow_headers=["Authorization", "Content-Type", "If-Match", "X-Content-SHA256",
+                           "X-Platform", "X-Device-Name", "X-App-Version"],
+            expose_headers=["Retry-After"],
+            max_age=600,
+        )
 
     for r in (health, auth, account, cases, files, audit, billing, chat, groups, shared, backups, security_events):
         app.include_router(r.router)

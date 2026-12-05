@@ -1,9 +1,17 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 
 // В разработке /v1 проксируется на локальный бэкенд (docker compose в ../backend).
-// В проде сайт и API на одном домене: Caddy отдаёт сайт, а /v1/* и /health/* — в api.
-export default defineConfig({
+// Сборки: сайт на https://app.lo-key.org (Firebase Hosting), API на другом домене.
+// Адрес API — из .env.production / .env.staging (VITE_API_BASE), в коде его нет.
+export default defineConfig(({ command, mode }) => {
+  if (command === 'build' && !loadEnv(mode, process.cwd(), 'VITE_').VITE_API_BASE) {
+    throw new Error(`VITE_API_BASE не задан для режима «${mode}» (см. .env.${mode})`)
+  }
+  return config
+})
+
+const config = {
   plugins: [react()],
   server: {
     port: 5173,
@@ -13,4 +21,4 @@ export default defineConfig({
     },
   },
   build: { target: 'es2022', sourcemap: false },
-})
+}

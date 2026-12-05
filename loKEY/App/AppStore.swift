@@ -15,7 +15,16 @@ enum AppConfig {
         return false
         #endif
     }
-    static let apiBaseURL = URL(string: "https://jer3r1cc1u.loclx.io")!
+    /// Сервер API: отладочные сборки ходят на тестовый (staging), боевые — на прод.
+    static let productionAPI = URL(string: "https://api.lo-key.org")!
+    static let stagingAPI = URL(string: "https://staging-api.lo-key.org")!
+    static var apiBaseURL: URL {
+        #if DEBUG
+        return stagingAPI
+        #else
+        return productionAPI
+        #endif
+    }
     static let storageLimitBytes: Int64 = 5_000_000_000   // 5 ГБ (десятичные, как в iOS): бесплатный тариф
 }
 

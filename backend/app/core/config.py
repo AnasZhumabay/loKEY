@@ -1,8 +1,9 @@
 """Settings come from environment variables prefixed with LOKEY_ (or a .env file)."""
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import quote
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,7 +13,18 @@ class Settings(BaseSettings):
 
     # Fail closed: no LOKEY_ENV means prod (no /docs, no test purchases); a typo like "production" is an error.
     env: Literal["dev", "test", "prod"] = "prod"
-    database_url: str  # LOKEY_DATABASE_URL, contains the DB password
+    # LOKEY_DATABASE_URL, contains the DB password. If it is not set, the URL is built from the plain
+    # POSTGRES_* variables (the server's compose passes POSTGRES_PASSWORD, not a whole URL).
+    database_url: str = ""
+    postgres_user: str = Field("lokey", validation_alias="POSTGRES_USER")
+    postgres_password: str | None = Field(None, validation_alias="POSTGRES_PASSWORD")
+    postgres_db: str = Field("lokey", validation_alias="POSTGRES_DB")
+    postgres_host: str = Field("db", validation_alias="POSTGRES_HOST")
+    postgres_port: int = Field(5432, validation_alias="POSTGRES_PORT")
+
+    # Browsers allowed to call the API (the web app is on its own domain). Comma separated
+    # (LOKEY_CORS_ORIGINS); empty = no CORS. Native apps don't need it.
+    cors_origins: str = "https://app.lo-key.org"
 
     # Server-side secret: encrypts TOTP secrets at rest. Random, 32+ chars, private.
     secret_key: str  # LOKEY_SECRET_KEY
@@ -61,7 +73,7 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_user: str | None = None
     smtp_password: str | None = None  # secret: .env only
-    smtp_from: str = "loKEY <no-reply@lokey.app>"
+    smtp_from: str = "loKEY <no-reply@lo-key.org>"
     password_reset_ttl_minutes: int = 15
 
     # Requests
@@ -76,6 +88,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _check(self) -> "Settings":
+        if not self.database_url:
+            if not self.postgres_password:
+                raise ValueError("Set LOKEY_DATABASE_URL or POSTGRES_PASSWORD")
+            self.database_url = (
+                f"postgresql+asyncpg://{quote(self.postgres_user, safe='')}:{quote(self.postgres_password, safe='')}"
+                f"@{self.postgres_host}:{self.postgres_port}/{quote(self.postgres_db, safe='')}"
+            )
         if "[" in self.secret_key or "[" in self.database_url:
             raise ValueError("Replace the [PLACEHOLDER] values in .env (or run: sh scripts/init-env.sh)")
         if len(self.secret_key) < 32:
@@ -87,6 +106,10 @@ class Settings(BaseSettings):
         if self.mfa_legacy_one_step and self.env == "prod":
             raise ValueError("LOKEY_MFA_LEGACY_ONE_STEP cannot be enabled when LOKEY_ENV=prod")
         return self
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
 
     @property
     def is_dev(self) -> bool:
