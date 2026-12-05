@@ -5,7 +5,7 @@ from sqlalchemy import select
 from app.core.errors import ValidationFailed
 from app.deps import DB, CurrentAuth, device_from, ip_hint
 from app.models import AuditEvent
-from app.schemas.dto import CLIENT_AUDIT_KINDS, AuditEventDTO, AuditRecordRequest
+from app.schemas.dto import CLIENT_AUDIT_KINDS, CONTRACT_AUDIT_KINDS, AuditEventDTO, AuditRecordRequest
 from app.services import audit
 
 router = APIRouter(prefix="/v1/audit", tags=["audit"])
@@ -13,7 +13,8 @@ router = APIRouter(prefix="/v1/audit", tags=["audit"])
 
 @router.get("", response_model=list[AuditEventDTO])
 async def list_audit(auth: CurrentAuth, db: DB, limit: int = Query(50, ge=1, le=500)):
-    rows = await db.execute(select(AuditEvent).where(AuditEvent.user_id == auth.user.id)
+    rows = await db.execute(select(AuditEvent).where(AuditEvent.user_id == auth.user.id,
+                                                  AuditEvent.kind.in_(CONTRACT_AUDIT_KINDS))
                             .order_by(AuditEvent.at.desc(), AuditEvent.seq.desc()).limit(limit))
     return [AuditEventDTO.model_validate(e) for e in rows.scalars()]
 

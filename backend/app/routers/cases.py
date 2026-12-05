@@ -5,7 +5,7 @@ from fastapi import APIRouter, Response
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.core.errors import Conflict, Forbidden, ValidationFailed
+from app.core.errors import Conflict, NotFound, ValidationFailed
 from app.deps import DB, CurrentAuth, IfMatch, Storage
 from app.models import Case, CaseMember, File, FileVersion
 from app.schemas.dto import CaseRecordDTO
@@ -58,7 +58,7 @@ async def create_case(body: CaseRecordDTO, auth: CurrentAuth, db: DB, response: 
     await db.commit()
     case = await db.get(Case, body.id)
     if case.owner_id != auth.user.id:
-        raise Forbidden()
+        raise NotFound()  # B-17: same answer as for any case that is not yours, the id is not confirmed to exist
     response.status_code = 201 if result.rowcount == 1 else 200  # repeat POST returns the existing record
     return await case_dto_for(db, case)
 

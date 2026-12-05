@@ -3,7 +3,6 @@ import re
 import secrets
 from datetime import timedelta
 
-import pyotp
 from fastapi import APIRouter, Request, Response
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -12,7 +11,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.errors import MFAInvalid, Unauthorized, ValidationFailed
 from app.core.ratelimit import limiter
-from app.core.security import hash_password, new_token, open_secret, safe_equal, token_hash, verify_password
+from app.core.security import (
+    hash_password,
+    needs_reseal,
+    new_token,
+    open_secret,
+    safe_equal,
+    seal_secret,
+    token_hash,
+    verify_password,
+)
 from app.deps import DB, CurrentAuth, Device, device_from, ip_hint
 from app.models import AuthSession, MFAChallenge, PasswordResetCode, User
 from app.schemas.dto import (
@@ -27,7 +35,7 @@ from app.schemas.dto import (
     SessionDTO,
 )
 from app.schemas.types import utcnow
-from app.services import audit
+from app.services import audit, mfa
 from app.services.mailer import send_mail
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
@@ -36,7 +44,8 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 USERNAME_RE = re.compile(r"^[\w.\-]{3,32}$")  # \w is Unicode: Cyrillic names are fine
 MIN_PASSWORD = 8  # same as the app (AuthView.validate)
 
-LOGIN_FAILS, LOGIN_FAIL_WINDOW = 10, 15 * 60
+LOGIN_FAILS, LOGIN_FAIL_WINDOW = 10, 15 * 60  # wrong passwords per (account, IP)
+LOGIN_FAILS_ANY_IP, LOGIN_FAILS_ANY_IP_WINDOW = 100, 60 * 60  # per account from all IPs together
 IP_LOGINS, IP_LOGIN_WINDOW = 60, 5 * 60
 REGISTERS, REGISTER_WINDOW = 30, 10 * 60
 RESETS, RESET_WINDOW = 5, 60 * 60
@@ -102,14 +111,19 @@ async def login(body: LoginRequest, request: Request, db: DB):
     ident = body.identifier.strip()
     if not ident or not body.password:
         raise ValidationFailed("Введите логин и пароль")
-    fail_key = f"login-fail:{ident.lower()}"
+    # B-04: the strict limit is per (account, IP), so a stranger can't lock the owner out by failing from
+    # their own address. A looser per-account cap still stops guessing spread over many IPs.
+    fail_key = f"login-fail:{ident.lower()}:{device.ip}"
+    any_ip_key = f"login-fail-any:{ident.lower()}"
     limiter.check(fail_key, LOGIN_FAILS, LOGIN_FAIL_WINDOW)
+    limiter.check(any_ip_key, LOGIN_FAILS_ANY_IP, LOGIN_FAILS_ANY_IP_WINDOW)
     limiter.hit(f"login-ip:{device.ip}", IP_LOGINS, IP_LOGIN_WINDOW)
 
     user = (await db.execute(select(User).where(
         or_(func.lower(User.email) == ident.lower(), func.lower(User.username) == ident.lower())))).scalar_one_or_none()
     if not await verify_password(user.password_hash if user else None, body.password):
         limiter.add(fail_key)
+        limiter.add(any_ip_key)
         if user is not None:
             audit.record(db, user.id, "loginFailed", device_name=device.name, ip_hint=ip_hint(device.ip))
             await db.commit()
@@ -117,6 +131,7 @@ async def login(body: LoginRequest, request: Request, db: DB):
     limiter.reset(fail_key)
 
     if user.mfa_enabled:
+        mfa.check_not_locked(user.id)  # too many wrong codes: no new challenge
         ch = MFAChallenge(user_id=user.id, attempts=0, device_name=device.name, platform=device.platform,
                           app_version=device.app_version,
                           expires_at=utcnow() + timedelta(seconds=get_settings().mfa_challenge_ttl_seconds))
@@ -130,20 +145,9 @@ async def login(body: LoginRequest, request: Request, db: DB):
     return LoginResponse(session=session)
 
 
-def _totp_step(secret: str, code: str, last_step: int | None) -> int | None:
-    """Return the matched time-step (±1 step of clock drift), refusing already-used steps (replay)."""
-    if not code.isdigit() or len(code) != 6:
-        return None
-    totp = pyotp.TOTP(secret)
-    now_step = int(utcnow().timestamp()) // totp.interval
-    for step in (now_step - 1, now_step, now_step + 1):
-        if safe_equal(totp.at(step * totp.interval), code) and (last_step is None or step > last_step):
-            return step
-    return None
-
-
 @router.post("/mfa/verify", response_model=SessionDTO)
 async def verify_mfa(body: MFAVerifyRequest, request: Request, db: DB):
+    limiter.hit(f"mfa-ip:{device_from(request).ip}", mfa.MFA_IP_ATTEMPTS, mfa.MFA_IP_WINDOW)
     ch = await db.get(MFAChallenge, body.challenge_id, with_for_update=True)
     if ch is None or ch.expires_at <= utcnow() or ch.attempts >= MFA_ATTEMPTS:
         if ch is not None:
@@ -151,14 +155,21 @@ async def verify_mfa(body: MFAVerifyRequest, request: Request, db: DB):
             await db.commit()
         raise Unauthorized("Срок подтверждения истёк, войдите снова")
     user = await db.get(User, ch.user_id, with_for_update=True)
-    secret = open_secret(user.mfa_secret_sealed) if user and user.mfa_secret_sealed else None
-    step = _totp_step(secret, body.code.strip(), user.mfa_last_step) if secret else None
+    mfa.check_not_locked(ch.user_id)  # a locked user is refused even with a correct code
+    secret = open_secret(user.mfa_secret_sealed, user.id) if user and user.mfa_secret_sealed else None
+    step = mfa.totp_step(secret, body.code.strip(), user.mfa_last_step) if secret else None
     if step is None:
         ch.attempts += 1
+        mfa.record_failure(ch.user_id)
+        audit.record(db, ch.user_id, "mfaCodeFailed", device_name=ch.device_name,
+                     ip_hint=ip_hint(device_from(request).ip))
         await db.commit()
         raise MFAInvalid()
 
+    mfa.clear_failures(user.id)
     user.mfa_last_step = step
+    if needs_reseal(user.mfa_secret_sealed):  # legacy format or an old key: move it to the current one
+        user.mfa_secret_sealed = seal_secret(secret, user.id)
     await db.delete(ch)
     device = Device(name=ch.device_name, platform=ch.platform, app_version=ch.app_version, ip=device_from(request).ip)
     session = issue_session(db, user, device)
@@ -172,20 +183,35 @@ async def refresh(body: RefreshRequest, request: Request, db: DB):
     h = token_hash(body.refresh_token)
     sess = (await db.execute(
         select(AuthSession).where(AuthSession.refresh_hash == h).with_for_update())).scalar_one_or_none()
+    now = utcnow()
+    retry = False
     if sess is None:
-        # An already-rotated token came back: it was probably stolen. Kill that session.
-        await db.execute(delete(AuthSession).where(AuthSession.prev_refresh_hash == h))
+        prev = (await db.execute(
+            select(AuthSession).where(AuthSession.prev_refresh_hash == h).with_for_update())).scalar_one_or_none()
+        grace = timedelta(seconds=get_settings().refresh_retry_grace_seconds)
+        if prev is not None and prev.prev_refresh_at is not None and now - prev.prev_refresh_at <= grace:
+            # B-09: the previous token came back moments after rotation: most likely the response was lost
+            # and the app is retrying. Rotate again from the same predecessor instead of killing the session.
+            sess, retry = prev, True
+        else:
+            # An already-rotated token came back late: it was probably stolen. Kill that session.
+            await db.execute(delete(AuthSession).where(AuthSession.prev_refresh_hash == h))
+            await db.commit()
+            raise Unauthorized()
+    if sess.refresh_expires_at <= now:
+        await db.delete(sess)
         await db.commit()
         raise Unauthorized()
-    now = utcnow()
-    if sess.refresh_expires_at <= now:
+    if sess.created_at + timedelta(days=get_settings().session_max_age_days) <= now:
+        # B-20: absolute limit. Refresh used to extend a session forever; now the user signs in again after N days.
         await db.delete(sess)
         await db.commit()
         raise Unauthorized()
 
     s = get_settings()
     access, new_refresh = new_token(), new_token()
-    sess.prev_refresh_hash = sess.refresh_hash
+    if not retry:  # a retry keeps the original predecessor and its timestamp, so the grace window never grows
+        sess.prev_refresh_hash, sess.prev_refresh_at = sess.refresh_hash, now
     sess.refresh_hash = token_hash(new_refresh)
     sess.access_hash = token_hash(access)
     sess.access_expires_at = now + timedelta(seconds=s.access_token_ttl_seconds)

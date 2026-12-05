@@ -232,3 +232,54 @@ async def test_identity_reset_needs_fresh_login(register):
         await db.commit()
     r = await a.req("PUT", "/v1/chat/identity/reset", json={"public_key": b64(os.urandom(32))})
     assert r.status_code == 403
+
+
+# ───────── B-05: mailbox limits ─────────
+
+async def _send(sender, recipient, **kw):
+    env = envelope(sender, recipient, **kw)
+    return env, await sender.req("POST", "/v1/chat/messages", json=env)
+
+
+async def test_one_sender_cannot_fill_a_mailbox(register, settings):
+    a, b, victim = await register(), await register(), await register()
+    settings.chat_sender_max_messages = 3
+    sent = [await _send(a, victim) for _ in range(3)]
+    assert all(r.status_code == 204 for _, r in sent)
+    env, r = await _send(a, victim)
+    assert r.status_code == 429 and r.json()["code"] == "rate_limited" and r.json()["retry_after_seconds"] > 0
+    # Another sender still gets through, and a retry of a stored message is not refused.
+    assert (await _send(b, victim))[1].status_code == 204
+    assert (await a.req("POST", "/v1/chat/messages", json=sent[0][0])).status_code == 204
+    # Acking frees room.
+    await victim.req("POST", "/v1/chat/messages/ack", json={"ids": [e["id"] for e, _ in sent]})
+    assert (await a.req("POST", "/v1/chat/messages", json=env)).status_code == 204
+
+
+async def test_mailbox_total_message_cap(register, settings):
+    a, b, c, victim = await register(), await register(), await register(), await register()
+    settings.chat_mailbox_max_messages = 2
+    assert (await _send(a, victim))[1].status_code == 204
+    assert (await _send(b, victim))[1].status_code == 204
+    assert (await _send(c, victim))[1].status_code == 429
+    assert (await _send(c, a))[1].status_code == 204  # other mailboxes are unaffected
+
+
+async def test_mailbox_byte_cap(register, settings):
+    a, b, victim = await register(), await register(), await register()
+    settings.chat_mailbox_max_bytes = 100  # each test envelope is 48 bytes
+    assert (await _send(a, victim))[1].status_code == 204
+    assert (await _send(b, victim))[1].status_code == 204
+    assert (await _send(a, victim))[1].status_code == 429
+
+
+async def test_fetch_reply_is_capped_by_bytes(register, settings):
+    a, b = await register(), await register()
+    ids = [(await _send(a, b))[0]["id"] for _ in range(3)]
+    settings.chat_fetch_max_bytes = 100  # two 48-byte messages fit, three do not
+    first = (await b.req("GET", "/v1/chat/messages")).json()
+    assert [m["id"] for m in first] == ids[:2]
+    await b.req("POST", "/v1/chat/messages/ack", json={"ids": ids[:2]})
+    assert [m["id"] for m in (await b.req("GET", "/v1/chat/messages")).json()] == ids[2:]
+    settings.chat_fetch_max_bytes = 1  # always at least one, so the mailbox can never get stuck
+    assert [m["id"] for m in (await b.req("GET", "/v1/chat/messages")).json()] == ids[2:]

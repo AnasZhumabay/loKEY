@@ -3,10 +3,10 @@ import contextlib
 import logging
 import re
 
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI
 
 from app import CONTRACT_VERSION
+from app.core.bodylimit import BodyLimitMiddleware
 from app.core.config import get_settings
 from app.core.errors import install_error_handlers
 from app.routers import (
@@ -56,13 +56,8 @@ def create_app() -> FastAPI:
     )
     install_error_handlers(app)
 
-    @app.middleware("http")
-    async def limit_json_body(request: Request, call_next):
-        length = request.headers.get("content-length")
-        if (length and length.isdigit() and int(length) > settings.max_json_body_bytes
-                and not (request.method == "PUT" and _STREAMED.match(request.url.path))):
-            return JSONResponse({"code": "validation", "message": "Слишком большой запрос"}, status_code=413)
-        return await call_next(request)
+    app.add_middleware(BodyLimitMiddleware, max_bytes=settings.max_json_body_bytes,
+                       exempt_method="PUT", exempt_path=_STREAMED)
 
     for r in (health, auth, account, cases, files, audit, billing, chat, groups, shared, backups, security_events):
         app.include_router(r.router)

@@ -3,7 +3,7 @@
 Python field names are already snake_case, which is exactly the wire format.
 Enum values are camelCase strings like in Swift (they are NOT converted).
 """
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import Field
 
@@ -16,6 +16,10 @@ AuditKind = Literal[
     "fileAdded", "fileTrashed", "fileRestored",
     "keyRecovered", "mfaChanged",
 ]
+# Kinds the app knows (its Swift enum is closed: an unknown kind in GET /v1/audit would break decoding).
+CONTRACT_AUDIT_KINDS = frozenset(get_args(AuditKind))
+# Extra facts the server records for investigations (caseShared, memberRemoved, sessionRevoked, ...). They are
+# stored in audit_events but not returned by GET /v1/audit until the app learns them. See Docs/AUDIT_EVENTS.md.
 CLIENT_AUDIT_KINDS = {"caseCreated", "caseDeleted", "caseUnlocked", "caseLocked", "unlockFailed", "keyRecovered"}
 PlanPeriod = Literal["free", "month", "year"]
 SubscriptionStatus = Literal["active", "cancelled", "expired"]
@@ -84,6 +88,22 @@ class BackupEmailRequest(Schema):
 class MFARequest(Schema):
     enabled: bool
     method: MFAMethod = "authenticator"
+    code: str | None = Field(default=None, max_length=16)  # current TOTP; required to disable MFA
+
+
+class ChangePasswordRequest(Schema):
+    current_password: str = Field(max_length=1024)
+    new_password: str = Field(max_length=1024)
+    code: str | None = Field(default=None, max_length=16)  # current TOTP, required when MFA is on
+
+
+class DeleteAccountRequest(Schema):
+    password: str = Field(max_length=1024)
+    code: str | None = Field(default=None, max_length=16)  # current TOTP, required when MFA is on
+
+
+class MFAConfirmRequest(Schema):
+    code: str = Field(max_length=16)
 
 
 class MFASetupDTO(Schema):
@@ -196,6 +216,13 @@ class PurchaseRequest(Schema):
 
 class IdentityRequest(Schema):
     public_key: B64Bytes
+
+
+class ResetIdentityRequest(Schema):
+    """P3: replace the chat identity key after a reinstall. Needs the password (and a TOTP code if MFA is on)."""
+    public_key: B64Bytes
+    password: str = Field(max_length=1024)
+    code: str | None = Field(default=None, max_length=16)
 
 
 class ChatUserDTO(Schema):

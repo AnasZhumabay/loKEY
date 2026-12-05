@@ -14,7 +14,7 @@ async def test_case_create_is_idempotent_and_isolated(register):
     again = await a.req("POST", "/v1/cases", json={"id": cid, "sealed_header": b64(b"other")})
     assert again.status_code == 200 and again.json()["sealed_header"] == b64(b"h1")
     stolen = await b.req("POST", "/v1/cases", json={"id": cid, "sealed_header": b64(b"x")})
-    assert stolen.status_code == 403
+    assert stolen.status_code == 404  # B-17: same answer as for any case that is not yours
     assert [c["id"] for c in (await b.req("GET", "/v1/cases")).json()] == []
     for method, path in [("PUT", f"/v1/cases/{cid}"), ("DELETE", f"/v1/cases/{cid}"),
                          ("GET", f"/v1/cases/{cid}/files")]:

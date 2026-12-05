@@ -48,7 +48,10 @@ async def clean_db():
     global _schema_ready
     async with engine.begin() as conn:
         if not _schema_ready:
-            await conn.run_sync(Base.metadata.drop_all)
+            # Whole schema, not just this branch's tables: a table left by another branch breaks drop_all (FK to users).
+            # Safe: _test_db_url() refuses any database whose name does not end in _test.
+            await conn.execute(text("DROP SCHEMA public CASCADE"))
+            await conn.execute(text("CREATE SCHEMA public"))
             await conn.run_sync(Base.metadata.create_all)
             _schema_ready = True
         else:
