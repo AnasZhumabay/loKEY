@@ -136,7 +136,7 @@ struct JournalView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Color.lkInk.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var list: some View {
@@ -180,7 +180,7 @@ struct JournalView: View {
                     .frame(width: 34, height: 34)
                     .background(s.color.opacity(0.16), in: Circle())
                 if !isLast {
-                    Rectangle().fill(Color.white.opacity(0.08)).frame(width: 1.5).frame(maxHeight: .infinity)
+                    Rectangle().fill(Color.lkInk.opacity(0.08)).frame(width: 1.5).frame(maxHeight: .infinity)
                         .padding(.top, 4)
                 }
             }
@@ -197,7 +197,7 @@ struct JournalView: View {
                         Label(c, systemImage: "folder.fill").labelStyle(.titleAndIcon)
                             .font(.lk(12, .semibold)).foregroundStyle(Color.lkText2).lineLimit(1)
                             .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Color.white.opacity(0.07), in: Capsule())
+                            .background(Color.lkInk.opacity(0.07), in: Capsule())
                     }
                     if let d = mainDevice, e.deviceName != d {
                         Label(e.deviceName, systemImage: "iphone.gen3").labelStyle(.titleAndIcon)
@@ -269,7 +269,7 @@ struct JournalView: View {
             Image(systemName: icon).font(.system(size: 32, weight: .semibold)).foregroundStyle(Color.lkAccent)
                 .frame(width: 84, height: 84).lkCard(radius: 28)
             Text(title).font(.lk(22, .heavy)).tracking(-0.4)
-            Text(text).font(.lk(15, .medium)).foregroundStyle(Color(hex: 0xA9B0B8)).multilineTextAlignment(.center).lineSpacing(3)
+            Text(text).font(.lk(15, .medium)).foregroundStyle(Color.lkSub).multilineTextAlignment(.center).lineSpacing(3)
             if let button { Button(tr(button), action: action).buttonStyle(.lkPrimary).padding(.top, 10) }
             Spacer()
         }

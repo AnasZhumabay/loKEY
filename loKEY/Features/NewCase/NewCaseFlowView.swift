@@ -87,7 +87,7 @@ struct NewCaseFlowView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Новый кейс").font(.lk(28, .heavy)).tracking(-0.8)
                         Text("У каждого кейса свой ключ. Файлы шифруются на телефоне.")
-                            .font(.lk(14, .medium)).foregroundStyle(Color(hex: 0xA9B0B8))
+                            .font(.lk(14, .medium)).foregroundStyle(Color.lkSub)
                     }
                     LKField(title: "Название", error: createError) {
                         TextField("Например, Поездки", text: $name)
@@ -111,7 +111,7 @@ struct NewCaseFlowView: View {
                                     .background(icon == ic ? Color.lkAccent.opacity(0.12) : Color.lkCard,
                                                 in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .stroke(icon == ic ? Color.lkAccent : Color.white.opacity(0.08), lineWidth: icon == ic ? 1.5 : 1))
+                                        .stroke(icon == ic ? Color.lkAccent : Color.lkInk.opacity(0.08), lineWidth: icon == ic ? 1.5 : 1))
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel(tr(ic.title))
@@ -166,7 +166,7 @@ struct NewCaseFlowView: View {
             .padding(.horizontal, 14).padding(.vertical, 12).frame(minHeight: 44)
             .background(Color.lkCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(on ? lv.tint : Color.white.opacity(0.08), lineWidth: on ? 1.5 : 1))
+                .stroke(on ? lv.tint : Color.lkInk.opacity(0.08), lineWidth: on ? 1.5 : 1))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -202,7 +202,7 @@ struct NewCaseFlowView: View {
                         Text(verbatim: trf("Ключ кейса\n«%@» готов", r.vaultCase.name))
                             .font(.lk(28, .heavy)).tracking(-0.8).lineSpacing(1)
                         Text("Сохранён в Keychain. Сделайте запасную копию — мы её не храним.")
-                            .font(.lk(14, .medium)).foregroundStyle(Color(hex: 0xA9B0B8))
+                            .font(.lk(14, .medium)).foregroundStyle(Color.lkSub)
                     }
 
                     VStack(alignment: .leading, spacing: 14) {
@@ -227,7 +227,7 @@ struct NewCaseFlowView: View {
                                     .font(.lk(14, .bold)).foregroundStyle(Color.lkText)
                                     .frame(maxWidth: .infinity, minHeight: 44)
                                     .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .stroke(Color.white.opacity(0.12), lineWidth: 1))
+                                        .stroke(Color.lkInk.opacity(0.12), lineWidth: 1))
                             }
                             .buttonStyle(.plain)
                         }
@@ -255,7 +255,7 @@ struct NewCaseFlowView: View {
                                 }
                                 .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                                 .background(Color.lkCard, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.white.opacity(0.05), lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.lkInk.opacity(0.05), lineWidth: 1))
                                 .accessibilityElement(children: .ignore)
                                 .accessibilityLabel(trf("Слово %lld: %@", i + 1, w))
                             }
@@ -265,7 +265,7 @@ struct NewCaseFlowView: View {
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.lkWarn).padding(.top, 1)
                         Text("Без ключа и фразы файлы этого кейса не восстановить никому — даже поддержке loKEY.")
-                            .font(.lk(13, .semibold)).foregroundStyle(Color(hex: 0xF6C795))
+                            .font(.lk(13, .semibold)).foregroundStyle(Color.lkWarnText)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.horizontal, 14).padding(.vertical, 12)
@@ -278,7 +278,7 @@ struct NewCaseFlowView: View {
                 Button { confirmed.toggle(); Haptics.soft() } label: {
                     HStack(spacing: 12) {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(confirmed ? Color.lkAccent : Color(hex: 0x4A515B), lineWidth: 2)
+                            .strokeBorder(confirmed ? Color.lkAccent : Color(light: 0xB8BEC6, dark: 0x4A515B), lineWidth: 2)
                             .background(confirmed ? Color.lkAccent : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .overlay { if confirmed { Image(systemName: "checkmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(Color.lkBg) } }
                             .frame(width: 24, height: 24)

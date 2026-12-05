@@ -85,7 +85,7 @@ struct CategoryBar: View {
                         .padding(.horizontal, 13).frame(height: 40)
                         .background {
                             if on { Capsule().fill(c.tint).matchedGeometryEffect(id: "catPill", in: ns).shadow(color: c.tint.opacity(0.45), radius: 8) }
-                            else { Capsule().fill(Color.white.opacity(0.06)) }
+                            else { Capsule().fill(Color.lkInk.opacity(0.06)) }
                         }
                         .contentShape(Capsule())
                     }
@@ -128,7 +128,7 @@ struct PhotoThumb: View {
         }
         .aspectRatio(1, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.lkInk.opacity(0.08), lineWidth: 1))
         .task(id: file.id) { await load() }
         .accessibilityLabel(trf("Фото %@", file.name))
     }
@@ -152,7 +152,7 @@ struct VideoCard: View {
             LinearGradient(colors: [Color(hex: 0xFF7EB6).opacity(0.35), Color(hex: 0x7C5CE0).opacity(0.25), Color.lkCard], startPoint: .topLeading, endPoint: .bottomTrailing)
             Image(systemName: "play.fill").font(.system(size: 22, weight: .bold)).foregroundStyle(.white)
                 .frame(width: 52, height: 52).background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().stroke(Color.white.opacity(0.3), lineWidth: 1))
+                .overlay(Circle().stroke(Color.lkInk.opacity(0.3), lineWidth: 1))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             VStack(alignment: .leading, spacing: 2) {
                 Text(file.name).font(.lk(13, .bold)).lineLimit(1)
@@ -167,7 +167,7 @@ struct VideoCard: View {
         }
         .frame(height: 118)
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.lkInk.opacity(0.08), lineWidth: 1))
         .accessibilityLabel(trf("Видео %@", file.name))
     }
 }
@@ -186,7 +186,7 @@ struct NoteCard: View {
                 if file.favorite { Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(Color.lkAccent) }
             }
             Text(file.name).font(.lk(14, .heavy)).lineLimit(2).multilineTextAlignment(.leading)
-            if text.isEmpty { Capsule().fill(Color.white.opacity(0.08)).frame(height: 8).lkShimmer() }
+            if text.isEmpty { Capsule().fill(Color.lkInk.opacity(0.08)).frame(height: 8).lkShimmer() }
             else { Text(text).font(.lk(12, .medium)).foregroundStyle(Color.lkText2).lineLimit(4).multilineTextAlignment(.leading) }
             Spacer(minLength: 0)
         }

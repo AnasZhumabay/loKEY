@@ -68,7 +68,7 @@ struct AuthView: View {
             Text(mfaChallenge != nil ? "Введите 6 цифр из приложения-аутентификатора."
                  : (mode == .login ? "Войдите, чтобы открыть свои кейсы."
                     : "Аккаунт хранит список кейсов. Файлы шифруются ключами кейсов."))
-                .font(.lk(16, .medium)).foregroundStyle(Color(hex: 0xA9B0B8)).lineSpacing(3)
+                .font(.lk(16, .medium)).foregroundStyle(Color.lkSub).lineSpacing(3)
         }
     }
 
@@ -275,7 +275,7 @@ private struct ResetPasswordSheet: View {
             Text(verbatim: done ? tr("Войдите с новым паролем. Остальные устройства вышли из аккаунта.")
                  : sent ? trf("Если такой аккаунт есть, мы отправили на %@ код из 6 цифр. Введите его и новый пароль.", email)
                  : tr("Укажите email аккаунта — отправим код для сброса пароля. Ключи кейсов это не затрагивает."))
-                .font(.lk(15, .medium)).foregroundStyle(Color(hex: 0xA9B0B8)).lineSpacing(3)
+                .font(.lk(15, .medium)).foregroundStyle(Color.lkSub).lineSpacing(3)
             if !sent && !done {
                 LKField(title: "Email", error: error) {
                     TextField("", text: $email, prompt: Text("name@example.com").foregroundColor(.lkMuted))

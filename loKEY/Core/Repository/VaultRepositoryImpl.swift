@@ -53,6 +53,12 @@ actor VaultRepositoryImpl: VaultRepository {
     private func sessionStore() -> FileSessionPersistence? {
         persistenceKey().flatMap { try? FileSessionPersistence(key: $0, baseDirectory: persistenceDirectory) }
     }
+    /// Снимок настоящего профиля (сохраняется при входе) — читается и в приманке, только для имени/email на экране.
+    private func snapshotIgnoringDecoy() -> AccountSnapshot? {
+        guard persistenceEnabled, let k = try? keys.vaultKey(accountID: "device") else { return nil }
+        let key = k.withUnsafeBytes { Data($0) }
+        return (try? FileSessionPersistence(key: key, baseDirectory: persistenceDirectory)).flatMap { try? $0.load() }
+    }
     private func casesCache() -> FileCasesCache? {
         persistenceKey().flatMap { try? FileCasesCache(key: $0, baseDirectory: persistenceDirectory) }
     }
@@ -130,7 +136,11 @@ actor VaultRepositoryImpl: VaultRepository {
         switch decoyFlag() {
         case "active":
             if decoy == nil { decoy = DecoyVault() }
-            // Настоящий сервер и кэш не трогаем; аккаунт-заглушка без настоящих данных.
+            // Показываем настоящий профиль (только имя/email, без ключей и данных): заглушка «@me» без почты выдавала приманку.
+            if let a = await api.auth.restoreSession()?.account { return a }
+            if let s = snapshotIgnoringDecoy() {
+                return AccountDTO(id: s.accountId, email: s.email, username: s.username, backupEmail: nil, mfaEnabled: false, createdAt: s.savedAt)
+            }
             return AccountDTO(id: "decoy", email: "", username: "me", backupEmail: nil, mfaEnabled: false, createdAt: Date())
         case "exited":
             return nil
@@ -201,7 +211,11 @@ actor VaultRepositoryImpl: VaultRepository {
     }
 
     func storageUsage() async throws -> StorageUsage {
-        if let d = decoy { return d.storageUsage() }
+        if let d = decoy {
+            // Лимит тарифа настоящий, чтобы «из N ГБ» не отличалось от обычного режима.
+            let real = try? await api.account.storageUsage().limitBytes
+            return d.storageUsage(limitBytes: real)
+        }
         let u = try await mapped { try await api.account.storageUsage() }
         if u.perCase.contains(where: { names[$0.caseId] == nil }) { _ = try? await refreshRecords() }
         return StorageUsage(usedBytes: u.usedBytes, limitBytes: u.limitBytes, perCase: u.perCase.map {

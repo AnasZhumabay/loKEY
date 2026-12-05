@@ -134,7 +134,7 @@ struct UploadSheet: View {
                     .buttonStyle(.lkPrimary).padding(20)
             }
         }
-        .background(Color.lkBg).foregroundStyle(Color.lkText).preferredColorScheme(.dark)
+        .background(Color.lkBg).foregroundStyle(Color.lkText)
         .interactiveDismissDisabled(!model.finished)
         .onAppear {
             guard !started, !model.started else { return }

@@ -19,6 +19,7 @@ struct ChatView: View {
     @State private var showTheme = false
     @State private var confirmClear = false
     @State private var confirmRemove = false
+    @State private var confirmBlock = false
     @State private var panel: Panel?
     @State private var menuMessage: ChatMessage?
     @State private var editing: ChatMessage?
@@ -42,7 +43,7 @@ struct ChatView: View {
             VStack(spacing: 0) {
                 topBar
                 thread
-                inputArea
+                if store.isBlocked(contactID) { blockedBar } else { inputArea }
             }
             if let m = menuMessage {
                 MessageMenu(message: m, theme: theme, canEdit: canEdit(m),
@@ -110,6 +111,35 @@ struct ChatView: View {
             Button("Удалить", role: .destructive) { Task { await store.chat.removeContact(id: contactID); router.pop() } }
             Button("Отмена", role: .cancel) {}
         } message: { Text("Переписка и ключи этого чата будут стёрты с телефона.") }
+        .confirmationDialog(trf("Заблокировать %@?", contact?.name ?? ""), isPresented: $confirmBlock, titleVisibility: .visible) {
+            Button("Заблокировать", role: .destructive) { setBlocked(true) }
+            Button("Отмена", role: .cancel) {}
+        } message: { Text("Чат исчезнет из списка, писать в него будет нельзя. Контакт не узнает о блокировке. Разблокировать можно в настройках.") }
+    }
+
+    private func setBlocked(_ on: Bool) {
+        Haptics.soft()
+        withAnimation(LKMotion.spring) {
+            store.setBlocked(on, contactID: contactID)
+            if on { panel = nil; focused = false }
+        }
+        store.showToast(on ? trf("%@ заблокирован(а)", contact?.name ?? "") : trf("%@ разблокирован(а)", contact?.name ?? ""))
+        Task { await store.refreshChat() }
+    }
+
+    private var blockedBar: some View {
+        VStack(spacing: 10) {
+            Text(trf("Вы заблокировали %@", contact?.name ?? ""))
+                .font(.lk(14, .semibold)).foregroundStyle(Color.lkText2).multilineTextAlignment(.center)
+            Button { setBlocked(false) } label: {
+                Text("Разблокировать").font(.lk(15, .bold)).foregroundStyle(theme.accent)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(LKPressStyle(scale: 0.97))
+        }
+        .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 8)
+        .background(.ultraThinMaterial.opacity(0.6))
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     private func reload() async { messages = await store.chat.messages(contactID: contactID) }
@@ -144,6 +174,11 @@ struct ChatView: View {
                     })) { ForEach(ChatDisappearPreset.all, id: \.title) { t in Text(LocalizedStringKey(t.title)).tag(t.seconds) } }
                 } label: { Label("Исчезающие сообщения", systemImage: "timer") }
                 Button { confirmClear = true } label: { Label("Очистить историю", systemImage: "eraser") }
+                if store.isBlocked(contactID) {
+                    Button { setBlocked(false) } label: { Label("Разблокировать", systemImage: "hand.raised.slash") }
+                } else {
+                    Button(role: .destructive) { confirmBlock = true } label: { Label("Заблокировать", systemImage: "hand.raised") }
+                }
                 Button(role: .destructive) { confirmRemove = true } label: { Label("Удалить контакт", systemImage: "person.badge.minus") }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44)
@@ -180,7 +215,7 @@ struct ChatView: View {
                                 .padding(.top, first && prev != nil ? 8 : 0)
                                 .simultaneousGesture(swipeReply(m))
                                 .transition(.asymmetric(insertion: .move(edge: m.fromMe ? .trailing : .leading).combined(with: .opacity).combined(with: .scale(scale: 0.92)),
-                                                        removal: .opacity.combined(with: .scale(scale: 0.85))))
+                                                        removal: .lkDust))
                         }
                     }
                     Color.clear.frame(height: 8).id("end")
@@ -253,7 +288,7 @@ struct ChatView: View {
         let cal = Calendar.current
         let t = cal.isDateInToday(d) ? "Сегодня" : (cal.isDateInYesterday(d) ? "Вчера" : d.formatted(.dateTime.day().month(.wide).locale(LKBundle.uiLocale)))
         return Text(t).font(.lk(11, .bold)).foregroundStyle(Color.lkMuted).padding(.horizontal, 10).padding(.vertical, 4)
-            .background(Color.white.opacity(0.06), in: Capsule()).padding(.vertical, 10)
+            .background(Color.lkInk.opacity(0.06), in: Capsule()).padding(.vertical, 10)
     }
 
     // MARK: Ввод
@@ -296,7 +331,7 @@ struct ChatView: View {
                     Text(verbatim: trf("Таймер: %@", tr(title))).font(.lk(12, .bold))
                 }
                 .foregroundStyle(effectiveTTL == nil ? Color.lkMuted : theme.accent).padding(.horizontal, 12).frame(height: 30)
-                .background((effectiveTTL == nil ? Color.white.opacity(0.07) : theme.accent.opacity(0.14)), in: Capsule())
+                .background((effectiveTTL == nil ? Color.lkInk.opacity(0.07) : theme.accent.opacity(0.14)), in: Capsule())
                 .frame(minHeight: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("Таймер исчезновения сообщения")
@@ -351,8 +386,8 @@ struct ChatView: View {
                 }
                 .accessibilityLabel("Эмодзи и стикеры")
             }
-            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(focused ? theme.accent.opacity(0.6) : Color.white.opacity(0.08), lineWidth: 1.2))
+            .background(Color.lkInk.opacity(0.07), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(focused ? theme.accent.opacity(0.6) : Color.lkInk.opacity(0.08), lineWidth: 1.2))
             Button { if can { submit() } else { Task { await send(text: "", attachment: nil, sticker: "heart") } } } label: {
                 ZStack {
                     if can || editing != nil {
@@ -465,6 +500,7 @@ private struct MessageRow: View {
             .padding(.horizontal, 7).padding(.vertical, 3)
             .background(Color.lkCard, in: Capsule()).overlay(Capsule().stroke(Color.lkBg, lineWidth: 2))
             .overlay(Capsule().stroke(theme.accent.opacity(0.4), lineWidth: 1))
+            .modifier(ReactionPop(trigger: message.reactions.count))
             .offset(x: message.fromMe ? 8 : -8, y: 12)
             .transition(.scale.combined(with: .opacity))
         }
@@ -509,7 +545,7 @@ private struct BubbleContent: View {
         if m.deleted {
             Label("Сообщение удалено", systemImage: "nosign").font(.lk(13, .medium)).italic().foregroundStyle(Color.lkMuted)
                 .padding(.horizontal, 14).padding(.vertical, 10)
-                .overlay(shape(m).stroke(Color.white.opacity(0.14), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                .overlay(shape(m).stroke(Color.lkInk.opacity(0.14), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
         } else if let sid = m.sticker, let st = ChatSticker.by(sid) {
             VStack(alignment: m.fromMe ? .trailing : .leading, spacing: 4) {
                 if let r = m.reply { replyQuote(r, onTheme: false) }
@@ -529,7 +565,11 @@ private struct BubbleContent: View {
                         }
                     }
                 }
-                if !m.text.isEmpty { Text(m.text).font(.lk(15, .medium)).fixedSize(horizontal: false, vertical: true) }
+                if !m.text.isEmpty {
+                    // свежее сообщение (отправленное или полученное) на миг показывается шифром
+                    CipherReveal(text: m.text, fresh: Date().timeIntervalSince(m.at) < 2)
+                        .font(.lk(15, .medium)).fixedSize(horizontal: false, vertical: true)
+                }
                 if m.noForward {
                     Label("Без пересылки", systemImage: "lock.fill").font(.lk(10, .bold)).opacity(0.75)
                 }
@@ -552,7 +592,7 @@ private struct BubbleContent: View {
             }
             .foregroundStyle(onTheme ? theme.onMine : Color.lkText2)
             .padding(8).frame(maxWidth: 240, alignment: .leading)
-            .background((onTheme ? Color.black.opacity(0.14) : Color.white.opacity(0.06)), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background((onTheme ? Color.black.opacity(0.14) : Color.lkInk.opacity(0.06)), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -608,10 +648,10 @@ private struct MessageMenu: View {
     private var actions: some View {
         VStack(spacing: 0) {
             action("Ответить", "arrowshape.turn.up.left") { onClose(); onReply() }
-            if !message.text.isEmpty, message.fromMe || message.canForward { Divider().overlay(Color.white.opacity(0.06)); action("Копировать", "doc.on.doc") { onClose(); onCopy() } }
-            if canEdit { Divider().overlay(Color.white.opacity(0.06)); action("Изменить", "pencil") { onClose(); onEdit() } }
-            Divider().overlay(Color.white.opacity(0.06)); action("Сведения", "info.circle") { onClose(); onInfo() }
-            Divider().overlay(Color.white.opacity(0.06)); action("Удалить", "trash", destructive: true) { onClose(); onDelete() }
+            if !message.text.isEmpty, message.fromMe || message.canForward { Divider().overlay(Color.lkInk.opacity(0.06)); action("Копировать", "doc.on.doc") { onClose(); onCopy() } }
+            if canEdit { Divider().overlay(Color.lkInk.opacity(0.06)); action("Изменить", "pencil") { onClose(); onEdit() } }
+            Divider().overlay(Color.lkInk.opacity(0.06)); action("Сведения", "info.circle") { onClose(); onInfo() }
+            Divider().overlay(Color.lkInk.opacity(0.06)); action("Удалить", "trash", destructive: true) { onClose(); onDelete() }
         }
         .frame(width: 230).background(Color.lkCard, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.lkBorder, lineWidth: 1))
@@ -690,7 +730,7 @@ private struct MessageInfoSheet: View {
             }.frame(minHeight: 48)
         }
     }
-    private var div: some View { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
+    private var div: some View { Rectangle().fill(Color.lkInk.opacity(0.06)).frame(height: 1) }
     private func row(_ icon: String, _ k: String, _ v: String) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon).foregroundStyle(Color.lkText2).frame(width: 22)
@@ -809,7 +849,7 @@ private struct EmojiPanel: View {
     private func tab(_ t: String, _ m: ChatView.Panel) -> some View {
         Button { onModeChange(m); Haptics.soft() } label: {
             Text(t).font(.lk(13, .bold)).foregroundStyle(mode == m ? Color.lkBg : Color.lkText2)
-                .padding(.horizontal, 14).frame(height: 32).background(mode == m ? accent : Color.white.opacity(0.07), in: Capsule())
+                .padding(.horizontal, 14).frame(height: 32).background(mode == m ? accent : Color.lkInk.opacity(0.07), in: Capsule())
         }
         .buttonStyle(LKPressStyle(scale: 0.94))
     }
@@ -903,7 +943,7 @@ private struct ChatAttachSheet: View {
                 ForEach(store.unlockedCases) { c in
                     Button { selected = c.id; Haptics.soft() } label: {
                         Text(c.name).font(.lk(13, .bold)).foregroundStyle(selected == c.id ? Color.lkBg : Color.lkText2)
-                            .padding(.horizontal, 14).frame(height: 36).background(selected == c.id ? Color.lkAccent : Color.white.opacity(0.07), in: Capsule())
+                            .padding(.horizontal, 14).frame(height: 36).background(selected == c.id ? Color.lkAccent : Color.lkInk.opacity(0.07), in: Capsule())
                             .frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(LKPressStyle(scale: 0.95)).disabled(busy)

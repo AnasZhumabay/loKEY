@@ -64,7 +64,6 @@ extension View {
         self
             .background(GlowBackground(color: glow, strength: strength))
             .toolbar(.hidden, for: .navigationBar)
-            .preferredColorScheme(.dark)
             .foregroundStyle(Color.lkText)
     }
     /// Карточка: фон, тонкая рамка, скругление
@@ -86,7 +85,8 @@ struct LKPrimaryButtonStyle: ButtonStyle {
             .foregroundStyle(enabled ? fg : Color.lkMuted)
             .frame(maxWidth: .infinity, minHeight: 56)
             .background(enabled ? fill : Color.lkRaised, in: Capsule())
-            .opacity(configuration.isPressed ? 0.85 : 1)
+            .modifier(TouchGlow(pressed: configuration.isPressed && enabled))
+            .opacity(configuration.isPressed ? 0.92 : 1)
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
             .sensoryFeedback(.impact(weight: .medium), trigger: configuration.isPressed) { o, n in !o && n }
@@ -100,7 +100,7 @@ struct LKSecondaryButtonStyle: ButtonStyle {
             .font(.lk(16, .bold))
             .foregroundStyle(tint)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1))
+            .overlay(Capsule().stroke(Color.lkInk.opacity(0.12), lineWidth: 1))
             .opacity(configuration.isPressed ? 0.7 : 1)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
@@ -153,7 +153,7 @@ struct LKChip: View {
             .padding(.horizontal, 14)
             .frame(height: 36)
             .background(selected ? Color.lkText : .clear, in: Capsule())
-            .overlay(Capsule().stroke(selected ? .clear : Color.white.opacity(0.1), lineWidth: 1))
+            .overlay(Capsule().stroke(selected ? .clear : Color.lkInk.opacity(0.1), lineWidth: 1))
             .contentShape(Rectangle().inset(by: -4))
         }
         .buttonStyle(.plain)
@@ -177,11 +177,12 @@ struct AutoLockPill: View {
     var total: Int = 900
     var body: some View {
         let warn = (secondsLeft ?? 99) <= 30
-        let color: Color = secondsLeft == nil ? .lkMuted : (warn ? .lkWarn : .lkAccent)
+        let final = (secondsLeft ?? 99) <= 10
+        let color: Color = secondsLeft == nil ? .lkMuted : (final ? .lkDanger : (warn ? .lkWarn : .lkAccent))
         let progress = secondsLeft.map { 1 - Double($0) / Double(max(total, 1)) } ?? 0
         HStack(spacing: 6) {
             ZStack {
-                Circle().stroke(Color.white.opacity(0.16), lineWidth: 3)
+                Circle().stroke(Color.lkInk.opacity(0.16), lineWidth: 3)
                 Circle().trim(from: 0, to: 1 - progress)
                     .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
@@ -195,7 +196,8 @@ struct AutoLockPill: View {
         .animation(.easeOut(duration: 0.3), value: secondsLeft)
         .padding(.leading, 6).padding(.trailing, 11).frame(height: 30)
         .background(Color.lkBg, in: Capsule())
-        .phaseAnimator(warn ? [1.0, 0.45] : [1.0]) { v, p in v.opacity(p) } animation: { _ in .easeInOut(duration: 0.5) }
+        .phaseAnimator(warn && !final ? [1.0, 0.45] : [1.0]) { v, p in v.opacity(p) } animation: { _ in .easeInOut(duration: 0.5) }
+        .modifier(FinalSecondsPulse(secondsLeft: secondsLeft))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(secondsLeft.map { trf("До автоблокировки %@", LKFormat.clock($0)) } ?? tr("Кейсы закрыты"))
     }
@@ -217,7 +219,7 @@ struct LKField<Content: View>: View {
                 .background(error == nil ? Color.lkCard : Color.lkDanger.opacity(0.06),
                             in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(error == nil ? Color.white.opacity(0.1) : Color.lkDanger, lineWidth: error == nil ? 1 : 1.5))
+                    .stroke(error == nil ? Color.lkInk.opacity(0.1) : Color.lkDanger, lineWidth: error == nil ? 1 : 1.5))
             if let error {
                 Label(tr(error), systemImage: "exclamationmark.circle")
                     .font(.lk(13, .semibold)).foregroundStyle(Color.lkDanger)
@@ -231,10 +233,13 @@ struct LKField<Content: View>: View {
 struct ToastView: View {
     let text: String
     let isError: Bool
+    @State private var appeared = false
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                 .foregroundStyle(isError ? Color.lkDanger : Color.lkAccent)
+                .symbolEffect(.bounce, value: appeared)
+                .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { appeared = true } }
             Text(text).font(.lk(14, .semibold))
         }
         .padding(.horizontal, 16).padding(.vertical, 12)

@@ -30,6 +30,7 @@ struct PanicSettingsView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    DoubleBottomHero().frame(maxWidth: .infinity)
                     header.lkAppear(0)
                     duressCard.lkAppear(1)
                     wipeCard.lkAppear(2)

@@ -21,7 +21,10 @@ services:
     restart: unless-stopped
 
   caddy:
-    image: caddy:2-alpine
+    # Caddy + собранный сайт (web/Dockerfile): сайт и API на одном домене.
+    build:
+      context: ../web
+    image: lokey-caddy-web
     environment:
       LOKEY_DOMAIN: ${LOKEY_DOMAIN:?set LOKEY_DOMAIN}
     ports:

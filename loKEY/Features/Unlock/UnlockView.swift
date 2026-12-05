@@ -18,6 +18,7 @@ struct UnlockView: View {
 
     @State private var phase: Phase = .idle
     @State private var key = ""
+    @State private var errorFlash = 0
     @State private var fieldError: String?
     @State private var busy = false
     @State private var shakes: CGFloat = 0
@@ -59,6 +60,7 @@ struct UnlockView: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .lkScreen(glow: glowColor, strength: phase == .success ? 0.28 : 0.2)
+        .overlay { ErrorVignette(trigger: errorFlash) }
         .task { await loadStatus() }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
             handleKeyFile(result)
@@ -178,6 +180,7 @@ struct UnlockView: View {
                     }
             }
             .modifier(ShakeEffect(animatableData: shakes))
+            KeyGroupsMeter(key: key).padding(.horizontal, 4)
             HStack(spacing: 10) {
                 smallButton("Вставить", "doc.on.clipboard") {
                     if let s = UIPasteboard.general.string { key = Self.formatKey(s) }
@@ -198,7 +201,7 @@ struct UnlockView: View {
                 .font(.lk(14, .bold)).foregroundStyle(Color.lkText)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Color.lkCard, in: Capsule())
-                .overlay(Capsule().stroke(Color.white.opacity(0.1), lineWidth: 1))
+                .overlay(Capsule().stroke(Color.lkInk.opacity(0.1), lineWidth: 1))
         }
         .buttonStyle(.plain)
         .disabled(busy)
@@ -372,12 +375,13 @@ struct UnlockView: View {
         busy = true
         phase = .success
         Haptics.soft()
-        try? await Task.sleep(for: .seconds(reduceMotion ? 0.3 : 0.8))
+        try? await Task.sleep(for: .seconds(reduceMotion ? 0.3 : 1.15))
         router.replaceTop(with: .vaultCase(caseID: caseID))
     }
 
     private func handle(_ error: Error, fromBiometrics: Bool) {
         if phase == .scanning { phase = .idle }
+        errorFlash += 1
         switch error as? VaultError {
         case .wrongKey(let left):
             Haptics.error(); shake()
@@ -415,13 +419,15 @@ private struct ShakeEffect: GeometryEffect {
 
 // MARK: - Face ID tile
 
-private struct ScanTile: View {
+struct ScanTile: View {
     let phase: UnlockView.Phase
     let icon: CaseIcon
     let reduceMotion: Bool
     @State private var sweep = false
     @State private var pulse = false
     @State private var opened = false
+    @State private var dial: Double = 0
+    @State private var rays = false
 
     private var scanning: Bool { phase == .scanning }
     private var ok: Bool { phase == .success }
@@ -431,8 +437,19 @@ private struct ScanTile: View {
             RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .fill(Color.lkCard)
                 .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .stroke(ok ? Color.lkAccent : (scanning ? Color.lkAccent.opacity(0.5) : Color.white.opacity(0.08)), lineWidth: ok ? 2 : 1))
+                    .stroke(ok ? Color.lkAccent : (scanning ? Color.lkAccent.opacity(0.5) : Color.lkInk.opacity(0.08)), lineWidth: ok ? 2 : 1))
             if ok {
+                // кольцо кодового замка проворачивается перед открытием
+                Circle().stroke(Color.lkAccent.opacity(0.7), style: StrokeStyle(lineWidth: 4, dash: [2, 7]))
+                    .frame(width: 104, height: 104).rotationEffect(.degrees(dial))
+                    .opacity(opened ? 0 : 1)
+                // лучи-вспышка при щелчке
+                ForEach(0..<8, id: \.self) { i in
+                    Capsule().fill(Color.lkAccent).frame(width: 3, height: 14)
+                        .offset(y: rays ? -78 : -44)
+                        .opacity(rays ? 0 : (opened ? 1 : 0))
+                        .rotationEffect(.degrees(Double(i) * 45))
+                }
                 Circle().stroke(Color.lkAccent, lineWidth: 2).frame(width: 90, height: 90)
                     .scaleEffect(pulse ? 1.3 : 0.9).opacity(pulse ? 0 : 0.6)
                 Image(systemName: opened ? "lock.open.fill" : "lock.fill").font(.system(size: 50)).foregroundStyle(Color.lkAccent)
@@ -444,6 +461,7 @@ private struct ScanTile: View {
                     .font(.system(size: 46, weight: .light))
                     .foregroundStyle(scanning ? Color.lkAccent : Color.lkText2)
                 if scanning {
+                    ScanDots().frame(width: 96, height: 96)
                     Brackets().stroke(Color.lkAccent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                         .frame(width: 92, height: 92)
                     Rectangle().fill(Color.lkAccent).frame(width: 80, height: 2)
@@ -465,9 +483,16 @@ private struct ScanTile: View {
         }
         .onChange(of: ok) { _, on in
             guard on, !reduceMotion else { return }
-            pulse = false; opened = false
-            withAnimation(.easeOut(duration: 0.8)) { pulse = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { withAnimation { opened = true } }
+            pulse = false; opened = false; dial = 0; rays = false
+            // три щелчка «кодового замка», затем дужка отщёлкивается и разлетаются лучи
+            withAnimation(.easeInOut(duration: 0.5)) { dial = 270 }
+            for k in 0..<3 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1 + Double(k) * 0.14) { Haptics.rigid() } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.52) {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.5)) { opened = true }
+                withAnimation(.easeOut(duration: 0.8)) { pulse = true }
+                withAnimation(.easeOut(duration: 0.5)) { rays = true }
+                Haptics.success()
+            }
         }
         .accessibilityHidden(true)
     }
@@ -561,7 +586,6 @@ private struct RecoverySheet: View {
         .padding(20)
         .background(Color.lkBg)
         .foregroundStyle(Color.lkText)
-        .preferredColorScheme(.dark)
         .presentationDetents([.large])
     }
 

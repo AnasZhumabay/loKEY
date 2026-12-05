@@ -40,6 +40,38 @@ enum Prefs {
     static var keysSaved: Bool { get { d.bool(forKey: "keysSaved") } set { d.set(newValue, forKey: "keysSaved") } }
     static var shakeToLock: Bool { get { d.object(forKey: "shakeToLock") as? Bool ?? true } set { d.set(newValue, forKey: "shakeToLock") } }
     static var hideNamesInWidgets: Bool { get { d.bool(forKey: "hideNamesInWidgets") } set { d.set(newValue, forKey: "hideNamesInWidgets") } }
+    // Специальные возможности
+    static var reduceMotion: Bool { get { d.bool(forKey: "a11y.reduceMotion") } set { d.set(newValue, forKey: "a11y.reduceMotion") } }
+    static var haptics: Bool { get { d.object(forKey: "a11y.haptics") as? Bool ?? true } set { d.set(newValue, forKey: "a11y.haptics") } }
+    static var appearance: String { get { d.string(forKey: "appearance") ?? "system" } set { d.set(newValue, forKey: "appearance") } }
+    static var textSize: String { get { d.string(forKey: "a11y.textSize") ?? "system" } set { d.set(newValue, forKey: "a11y.textSize") } }
+    /// Наборы id (архив кейсов, заблокированные контакты). Только идентификаторы, без названий и содержимого.
+    static func idSet(_ key: String) -> Set<String> { Set(d.stringArray(forKey: key) ?? []) }
+    static func setIDSet(_ value: Set<String>, _ key: String) { d.set(Array(value).sorted(), forKey: key) }
+}
+
+/// Оформление: как в системе, светлое или тёмное.
+enum AppAppearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var title: String {
+        switch self { case .system: return "Как в iOS"; case .light: return "Светлое"; case .dark: return "Тёмное" }
+    }
+    var scheme: ColorScheme? {
+        switch self { case .system: return nil; case .light: return .light; case .dark: return .dark }
+    }
+}
+
+/// Размер текста внутри приложения (поверх системного Dynamic Type).
+enum AppTextSize: String, CaseIterable, Identifiable {
+    case system, standard, large, xLarge
+    var id: String { rawValue }
+    var title: String {
+        switch self { case .system: return "Как в iOS"; case .standard: return "Стандартный"; case .large: return "Крупный"; case .xLarge: return "Очень крупный" }
+    }
+    var dynamicType: DynamicTypeSize? {
+        switch self { case .system: return nil; case .standard: return .large; case .large: return .xLarge; case .xLarge: return .xxLarge }
+    }
 }
 
 @MainActor
@@ -80,6 +112,23 @@ final class AppStore {
     var language: AppLanguage = AppLanguage(rawValue: Prefs.language) ?? .system {
         didSet { Prefs.language = language.rawValue; LKBundle.language = language }
     }
+    // Специальные возможности
+    var reduceMotionInApp: Bool = Prefs.reduceMotion { didSet { Prefs.reduceMotion = reduceMotionInApp; LKA11y.reduceMotion = reduceMotionInApp } }
+    var hapticsEnabled: Bool = Prefs.haptics { didSet { Prefs.haptics = hapticsEnabled; LKA11y.haptics = hapticsEnabled } }
+    var appearance: AppAppearance = AppAppearance(rawValue: Prefs.appearance) ?? .system {
+        didSet { Prefs.appearance = appearance.rawValue; applyAppearance() }
+    }
+    /// SwiftUI не всегда возвращает системную тему после `.preferredColorScheme(nil)`, поэтому ставим стиль и окнам.
+    func applyAppearance() {
+        let style: UIUserInterfaceStyle = appearance == .light ? .light : (appearance == .dark ? .dark : .unspecified)
+        for scene in UIApplication.shared.connectedScenes {
+            (scene as? UIWindowScene)?.windows.forEach { $0.overrideUserInterfaceStyle = style }
+        }
+    }
+    var textSize: AppTextSize = AppTextSize(rawValue: Prefs.textSize) ?? .system { didSet { Prefs.textSize = textSize.rawValue } }
+
+    /// Архив кейсов и заблокированные контакты — локально, отдельно для каждого аккаунта.
+    private var idSets: [String: Set<String>] = [:]
 
     private var lastActivity = Date()
     @ObservationIgnored private var chatTick = 0
@@ -98,11 +147,35 @@ final class AppStore {
         autoLockMinutes = Prefs.autoLockMinutes
         faceIDEnabled = Prefs.faceID
         hideNamesInWidgets = Prefs.hideNamesInWidgets
+        LKA11y.reduceMotion = Prefs.reduceMotion
+        LKA11y.haptics = Prefs.haptics
     }
 
     // MARK: Производные
     var unlockedCases: [VaultCase] { cases.filter(\.isUnlocked) }
     func vaultCase(_ id: String) -> VaultCase? { cases.first { $0.id == id } }
+
+    // MARK: Архив и блокировки (на устройстве)
+    private func setKey(_ kind: String) -> String? { account.map { "\(kind).\($0.id)" } }
+    private func idSet(_ kind: String) -> Set<String> {
+        guard let key = setKey(kind) else { return [] }
+        return idSets[key] ?? Prefs.idSet(key)
+    }
+    private func update(_ kind: String, _ id: String, insert: Bool) {
+        guard let key = setKey(kind) else { return }
+        var s = idSet(kind)
+        if insert { s.insert(id) } else { s.remove(id) }
+        idSets[key] = s
+        Prefs.setIDSet(s, key)
+    }
+    var archivedCaseIDs: Set<String> { idSet("archived") }
+    var blockedContactIDs: Set<String> { idSet("blocked") }
+    /// Кейсы для главной: без архивных.
+    var activeCases: [VaultCase] { let a = archivedCaseIDs; return cases.filter { !a.contains($0.id) } }
+    var archivedCases: [VaultCase] { let a = archivedCaseIDs; return cases.filter { a.contains($0.id) } }
+    func setArchived(_ on: Bool, caseID: String) { update("archived", caseID, insert: on) }
+    func isBlocked(_ contactID: String) -> Bool { blockedContactIDs.contains(contactID) }
+    func setBlocked(_ on: Bool, contactID: String) { update("blocked", contactID, insert: on) }
 
     // MARK: Жизненный цикл
     func bootstrap() async {
@@ -234,7 +307,9 @@ final class AppStore {
     func refreshChat() async {
         _ = await chat.expireDue(now: Date())      // исчезающие: просроченное не лежит в памяти и файле
         let added = await chat.sync()
-        let total = await chat.unreadTotal
+        let blocked = blockedContactIDs
+        let total = blocked.isEmpty ? await chat.unreadTotal
+            : await chat.threads().filter { !blocked.contains($0.id) }.reduce(0) { $0 + $1.unread }
         if added > 0 && total > chatUnread { Haptics.soft() }
         if total != chatUnread { chatUnread = total }
     }
@@ -250,9 +325,17 @@ final class AppStore {
         Haptics.lock()
         await refreshCases()
     }
+    /// Счётчик для «волны замков» по карточкам на главной.
+    private(set) var lockWave = 0
+
     func lockAll() async {
+        let open = max(1, min(unlockedCases.count, 6))
         await repo.lockAll()
-        Haptics.lock()
+        lockWave += 1
+        // цепочка щелчков — по одному на закрытый кейс, в такт волне на карточках
+        for i in 0..<open {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.08) { Haptics.rigid() }
+        }
         await refreshCases()
     }
 
@@ -279,6 +362,8 @@ final class AppStore {
             return
         }
         let left = max(0, autoLockMinutes * 60 - Int(Date().timeIntervalSince(lastActivity)))
+        // последние 5 секунд — лёгкий «тик» вибрацией
+        if left <= 5 && left > 0 && left != secondsUntilAutoLock { Haptics.soft() }
         secondsUntilAutoLock = left
         LiveActivityController.sync(openCaseNames: unlockedCases.map(\.name), secondsLeft: left)
         if left == 0 { Task { await lockAll() } }
