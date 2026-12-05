@@ -50,7 +50,7 @@ enum BackupError: Error, Equatable, Sendable {
     var message: String {
         switch self {
         case .unavailable: return tr("Недоступно")
-        case .weakPassphrase: return tr("Фраза слишком короткая: нужно не менее 10 символов")
+        case .weakPassphrase: return tr("Фраза слишком слабая. Нужно не менее 12 символов и запас стойкости: лучше нажмите «Сгенерировать фразу».")
         case .iCloudUnavailable: return tr("iCloud недоступен. Войдите в iCloud или выберите другое место")
         case .serverUnavailable: return tr("Сервер резервных копий недоступен")
         case .wrongPassphraseOrCorrupted: return tr("Неверная фраза или файл повреждён")

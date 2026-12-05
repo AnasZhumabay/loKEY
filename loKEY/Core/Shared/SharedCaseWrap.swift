@@ -37,7 +37,56 @@ enum SharedCaseWrap {
         } catch { throw SharedCaseError.inviteMalformed }
     }
 
+    /// Эпоха ключа (P1, откат): номер смены ключа кейса. Входит в blob открытым и в AAD, поэтому сервер не может
+    /// выдать старую обёртку за новую. Формат v2: 0x02 ‖ эпоха (4 байта, big-endian) ‖ GCM.combined; AAD = «…|eN».
+    /// v1 (без эпохи) читается как эпоха 0 со старым AAD.
+    static let versionEpoch: UInt8 = 2
+
+    static func aad(caseId: String, inviter: String, invitee: String, epoch: UInt32) -> Data {
+        Data("\(caseId)|\(inviter)|\(invitee)|e\(epoch)".utf8)
+    }
+
+    /// `epoch == nil`: старый формат v1 (только для проверки совместимости). Приложение всегда передаёт эпоху.
+    static func wrap(secret: Data, sharedSecret: Data, caseId: String, inviter: String, invitee: String,
+                     epoch: UInt32?) throws -> Data {
+        guard let epoch else {
+            return try wrap(secret: secret, sharedSecret: sharedSecret, caseId: caseId, inviter: inviter, invitee: invitee)
+        }
+        guard secret.count == KeyFormat.secretLength, sharedSecret.count >= 32 else { throw SharedCaseError.inviteMalformed }
+        let key = wrapKey(sharedSecret: sharedSecret, caseId: caseId)
+        do {
+            let box = try AES.GCM.seal(secret, using: key,
+                                       authenticating: aad(caseId: caseId, inviter: inviter, invitee: invitee, epoch: epoch))
+            guard let combined = box.combined else { throw SharedCaseError.inviteMalformed }
+            var head = Data([versionEpoch])
+            withUnsafeBytes(of: epoch.bigEndian) { head.append(contentsOf: $0) }
+            return head + combined
+        } catch { throw SharedCaseError.inviteMalformed }
+    }
+
+    /// Секрет и эпоха обёртки (v1 даёт эпоху 0).
+    static func unwrapWithEpoch(_ blob: Data, sharedSecret: Data, caseId: String, inviter: String,
+                                invitee: String) throws -> (secret: Data, epoch: UInt32) {
+        guard blob.first == versionEpoch else {
+            return (try unwrap(blob, sharedSecret: sharedSecret, caseId: caseId, inviter: inviter, invitee: invitee), 0)
+        }
+        guard blob.count > 5 + CryptoService.sealOverhead, sharedSecret.count >= 32 else { throw SharedCaseError.inviteMalformed }
+        let epoch = blob.dropFirst().prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        let key = wrapKey(sharedSecret: sharedSecret, caseId: caseId)
+        do {
+            let box = try AES.GCM.SealedBox(combined: blob.dropFirst(5))
+            let plain = try AES.GCM.open(box, using: key,
+                                         authenticating: aad(caseId: caseId, inviter: inviter, invitee: invitee, epoch: epoch))
+            guard plain.count == KeyFormat.secretLength else { throw SharedCaseError.inviteMalformed }
+            return (plain, epoch)
+        } catch let e as SharedCaseError { throw e }
+        catch { throw SharedCaseError.wrongKey }
+    }
+
     static func unwrap(_ blob: Data, sharedSecret: Data, caseId: String, inviter: String, invitee: String) throws -> Data {
+        if blob.first == versionEpoch {
+            return try unwrapWithEpoch(blob, sharedSecret: sharedSecret, caseId: caseId, inviter: inviter, invitee: invitee).secret
+        }
         guard blob.count > 1 + CryptoService.sealOverhead, blob.first == version, sharedSecret.count >= 32 else {
             throw SharedCaseError.inviteMalformed
         }

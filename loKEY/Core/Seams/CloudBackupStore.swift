@@ -65,7 +65,14 @@ struct LocalFolderBackupStore: CloudBackupStore {
         self.directory = directory ?? docs.appendingPathComponent("Backups", isDirectory: true)
     }
     var isAvailable: Bool { true }
-    func write(name: String, data: Data) async throws { try FolderOps.write(dir: directory, name: name, data: data) }
+    func write(name: String, data: Data) async throws {
+        try FolderOps.write(dir: directory, name: name, data: data)
+        // F-17: локальные копии не попадают в резервные копии устройства (iCloud/iTunes): там они лежали бы вне нашего контроля.
+        // Копия при этом остаётся доступной в приложении «Файлы», если пользователь сам выгрузил её.
+        var dir = directory
+        var v = URLResourceValues(); v.isExcludedFromBackup = true
+        try? dir.setResourceValues(v)
+    }
     func read(name: String) async throws -> Data { try FolderOps.read(dir: directory, name: name) }
     func list() async throws -> [CloudBackupFile] { try FolderOps.list(dir: directory) }
     func delete(name: String) async throws { try FolderOps.delete(dir: directory, name: name) }

@@ -31,18 +31,19 @@ enum DuressPIN {
         guard !isTooSimple(pin) else { throw VaultError.validation("Слишком простой PIN. Выберите другой") }
     }
 
-    private static func derive(_ pin: String, salt: Data, rounds: Int) -> Data {
-        CryptoService.pbkdf2(password: Data(pin.utf8), salt: salt, rounds: rounds).withUnsafeBytes { Data($0) }
+    private static func derive(_ pin: String, salt: Data, rounds: Int) throws -> Data {
+        try CryptoService.pbkdf2(password: Data(pin.utf8), salt: salt, rounds: rounds).withUnsafeBytes { Data($0) }
     }
 
-    static func make(pin: String, rounds: Int = defaultRounds) -> DuressPINRecord {
+    static func make(pin: String, rounds: Int = defaultRounds) throws -> DuressPINRecord {
         let salt = CryptoService.randomBytes(16)
-        return DuressPINRecord(salt: salt, rounds: rounds, hash: derive(pin, salt: salt, rounds: rounds))
+        return DuressPINRecord(salt: salt, rounds: rounds, hash: try derive(pin, salt: salt, rounds: rounds))
     }
 
     static func verify(pin: String, record: DuressPINRecord) -> Bool {
         guard isFormatValid(pin), record.rounds > 0 else { return false }
-        return constantTimeEqual(derive(pin, salt: record.salt, rounds: record.rounds), record.hash)
+        guard let h = try? derive(pin, salt: record.salt, rounds: record.rounds) else { return false }
+        return constantTimeEqual(h, record.hash)
     }
 
     static func constantTimeEqual(_ a: Data, _ b: Data) -> Bool {

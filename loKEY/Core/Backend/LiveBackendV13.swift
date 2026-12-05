@@ -7,13 +7,22 @@ private struct EmptyBody: Codable {}
 
 struct LiveSharedCaseAPI: SharedCaseAPI {
     let http: LiveHTTP
-    private struct InviteBody: Codable { var inviteeUserId: String; var wrappedKeyForInvitee: Data; var role: SharedRole }
+    private struct InviteBody: Codable {
+        var inviteeUserId: String; var wrappedKeyForInvitee: Data; var role: SharedRole
+        var caseNameCiphertext: Data?   // nil не кодируется: старый сервер поле не увидит
+    }
     private struct WrappedKeyBody: Codable { var wrappedKey: Data }
 
     // POST /v1/cases/{caseId}/invites  body {invitee_user_id, wrapped_key_for_invitee(base64), role} → 204
     func invite(caseId: String, inviteeUserId: String, wrappedKeyForInvitee: Data, role: SharedRole) async throws {
+        try await invite(caseId: caseId, inviteeUserId: inviteeUserId, wrappedKeyForInvitee: wrappedKeyForInvitee, role: role,
+                         caseNameCiphertext: nil)
+    }
+    func invite(caseId: String, inviteeUserId: String, wrappedKeyForInvitee: Data, role: SharedRole,
+                caseNameCiphertext: Data?) async throws {
         try await http.send("POST", "/v1/cases/\(caseId)/invites",
-                            body: InviteBody(inviteeUserId: inviteeUserId, wrappedKeyForInvitee: wrappedKeyForInvitee, role: role))
+                            body: InviteBody(inviteeUserId: inviteeUserId, wrappedKeyForInvitee: wrappedKeyForInvitee, role: role,
+                                             caseNameCiphertext: caseNameCiphertext))
     }
     // GET /v1/cases/{caseId}/members → [CaseMemberDTO] (владелец первым)
     func listMembers(caseId: String) async throws -> [CaseMemberDTO] {

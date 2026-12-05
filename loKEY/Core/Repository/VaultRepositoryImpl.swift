@@ -89,8 +89,15 @@ actor VaultRepositoryImpl: VaultRepository {
     }
     private func header(of r: CaseRecordDTO) async throws -> CaseHeader? {
         let vk = try await vaultKey()
-        guard let d = try? CryptoService.open(r.sealedHeader, key: vk), let h = try? unjson(CaseHeader.self, d) else { return nil }
-        return h
+        if let d = try? CryptoService.open(r.sealedHeader, key: vk), let h = try? unjson(CaseHeader.self, d) { return h }
+        // Общий кейс: заголовок владельца запечатан ключом ЕГО устройства. Участник берёт свой локальный (см. adoptSharedCase).
+        return sharedHeader(r.id)
+    }
+
+    // MARK: Заголовки общих кейсов (у участника; P0 в Docs/CRYPTO.md)
+    private static func sharedHeaderAccount(_ id: String) -> String { "shared.header.\(id)" }
+    private func sharedHeader(_ id: String) -> CaseHeader? {
+        keys.read(Self.sharedHeaderAccount(id)).flatMap { try? unjson(CaseHeader.self, $0) }
     }
     private func vaultCase(_ r: CaseRecordDTO, _ h: CaseHeader?) -> VaultCase {
         VaultCase(id: r.id, name: h?.name ?? "Кейс с другого устройства", icon: h?.icon ?? .key, level: h?.level ?? .standard,
@@ -256,8 +263,11 @@ actor VaultRepositoryImpl: VaultRepository {
         let rec = CaseRecordDTO(id: id, sealedHeader: try CryptoService.seal(try json(h), key: vk),
                                 recoveryWrappedKey: try CryptoService.wrapSecret(secret, words: words, rounds: kdfRounds),
                                 fileCount: 0, storageBytes: 0, revision: 0, createdAt: now, updatedAt: now, deletedAt: nil)
-        let created = try await mapped { try await api.cases.create(rec) }
+        // Сначала ключ в Keychain, потом запись на сервере: иначе при сбое Keychain на сервере остаётся «осиротевший» кейс (F-22).
         do { try keys.setCaseSecret(secret, caseID: id, policy: secretPolicy) } catch { throw VaultError.server("Не удалось сохранить ключ в связке ключей") }
+        let created: CaseRecordDTO
+        do { created = try await mapped { try await api.cases.create(rec) } }
+        catch { keys.removeCaseSecret(id); throw error }
         unlocked[id] = ck; records[id] = created; headers[id] = h; names[id] = h
         await fireAudit(.caseCreated, id)
         return NewCaseResult(vaultCase: vaultCase(created, h), keyString: KeyFormat.format(secret),
@@ -267,6 +277,15 @@ actor VaultRepositoryImpl: VaultRepository {
 
     func updateCase(id: String, name: String?, icon: CaseIcon?, level: SecurityLevel?, favorite: Bool?) async throws -> VaultCase {
         if let d = decoy { return try d.updateCase(id: id, name: name, icon: icon, level: level, favorite: favorite) }
+        if var local = sharedHeader(id) {
+            // Участник общего кейса: сервер не даёт менять чужой заголовок (403), поэтому правим только свой локальный.
+            guard name == nil, icon == nil, level == nil else { throw VaultError.server("Изменить общий кейс может только владелец") }
+            if let favorite { local.favorite = favorite }
+            try? keys.write(try json(local), account: Self.sharedHeaderAccount(id))
+            headers[id] = local; names[id] = local
+            let current = try await record(id)
+            return vaultCase(current, local)
+        }
         var rec = try await record(id, fresh: true)
         guard var h = headers[id] else { throw VaultError.server("Кейс создан на другом устройстве") }
         if let name {
@@ -304,6 +323,11 @@ actor VaultRepositoryImpl: VaultRepository {
         if let d = decoy {
             if case .keyString(let s) = method, (try? KeyFormat.parse(s)) == nil, !DuressPIN.isFormatValid(s) { throw VaultError.invalidKeyFormat }
             try d.unlock(id: id); return
+        }
+        // Смена ключа не закончена (P1): часть файлов и заголовок уже под новым ключом. Сверка со старым ключом дала бы «неверный ключ»
+        // и записала бы попытку (а при включённом стирании могла бы стереть локальный ключ). Сначала надо довести смену до конца.
+        if keys.exists(RotationJournalStore.account(id)) {
+            throw VaultError.server("Смена ключа этого кейса не завершена. Продолжите её в разделе «Участники», потом кейс откроется.")
         }
         let wipe = wipeStore.load()
         if let u = tracker.state(id).lockedUntil {
@@ -363,6 +387,44 @@ actor VaultRepositoryImpl: VaultRepository {
         unlocked[id] = ck
         keys.migrateCaseSecret(secret, caseID: id, to: secretPolicy)
         await fireAudit(.caseUnlocked, id)
+    }
+
+    func adoptSharedCase(id: String, secret: Data, header: CaseHeader) async throws {
+        if decoy != nil { throw VaultError.server("Недоступно") }
+        let ck = CryptoService.caseKey(fromSecret: secret)
+        // Заголовок пришёл из приглашения и уже сверен с ключом, но проверяем ещё раз: в хранилище попадает только согласованное.
+        guard secret.count == KeyFormat.secretLength, CryptoService.keyCheck(for: ck) == header.keyCheck else {
+            throw VaultError.wrongKey(attemptsLeft: Self.maxAttempts)
+        }
+        do { try keys.write(try json(header), account: Self.sharedHeaderAccount(id)) }
+        catch { throw VaultError.server("Не удалось сохранить заголовок в связке ключей") }
+        headers[id] = header; names[id] = header
+        try await unlockSharedCase(id: id, secret: secret)
+    }
+
+    func updateSharedCaseKey(id: String, secret: Data) async throws -> Bool {
+        if decoy != nil { throw VaultError.server("Недоступно") }
+        guard var h = sharedHeader(id) else { throw VaultError.server("Это не общий кейс на этом устройстве") }
+        guard secret.count == KeyFormat.secretLength else { throw VaultError.wrongKey(attemptsLeft: Self.maxAttempts) }
+        let ck = CryptoService.caseKey(fromSecret: secret)
+        let check = CryptoService.keyCheck(for: ck)
+        if check == h.keyCheck { return false }
+        h.keyCheck = check
+        // Сначала секрет, потом заголовок: при сбое между ними локально остаётся пара «старый заголовок, новый секрет»,
+        // и следующая проверка (обёртка на сервере та же) доведёт обновление до конца.
+        do { try keys.setCaseSecret(secret, caseID: id, policy: secretPolicy) }
+        catch { throw VaultError.server("Не удалось сохранить новый ключ в связке ключей") }
+        do { try keys.write(try json(h), account: Self.sharedHeaderAccount(id)) }
+        catch { throw VaultError.server("Не удалось сохранить заголовок в связке ключей") }
+        headers[id] = h; names[id] = h
+        if unlocked[id] != nil { unlocked[id] = ck }
+        fileIndex = fileIndex.filter { $0.value.caseId != id }
+        return true
+    }
+
+    func forgetSharedCase(id: String) async {
+        keys.delete(Self.sharedHeaderAccount(id))
+        unlocked[id] = nil; headers[id] = nil; names[id] = nil
     }
 
     /// Стирает ЛОКАЛЬНЫЕ следы кейса: секрет в Keychain, расшифрованные данные в памяти, индекс файлов.
@@ -474,10 +536,137 @@ actor VaultRepositoryImpl: VaultRepository {
         await fireAudit(.caseDeleted, id)
     }
 
+    // MARK: Смена ключа кейса (P1, Docs/CRYPTO_P1_DESIGN.md, вариант A)
+    private func journalStore() async throws -> RotationJournalStore {
+        RotationJournalStore(keys: keys, vaultKey: try await vaultKey())
+    }
+
+    func hasPendingKeyRotation(caseID: String) async -> Bool {
+        if decoy != nil { return false }
+        return keys.exists(RotationJournalStore.account(caseID))
+    }
+
+    /// Все файлы кейса на сервере: живые и в корзине.
+    private func allFiles(_ caseID: String) async throws -> [FileRecordDTO] {
+        let live = try await mapped { try await api.files.list(caseId: caseID) }
+        let trash = try await mapped { try await api.files.listTrash() }.filter { $0.caseId == caseID }
+        return live + trash
+    }
+
+    func rotateCaseKey(caseID: String) async throws -> KeyRotationHandoff {
+        if decoy != nil { throw VaultError.server("Недоступно") }
+        if sharedHeader(caseID) != nil { throw VaultError.server("Сменить ключ общего кейса может только владелец") }
+        let store = try await journalStore()
+        let existing: RotationJournal?
+        do { existing = try store.load(caseId: caseID) }
+        catch { throw VaultError.server("Журнал смены ключа повреждён. Ключ кейса не менялся, данные не потеряны: обратитесь к разработчикам") }
+
+        var j: RotationJournal
+        if let e = existing {
+            j = e   // продолжение после сбоя: ключи берутся из журнала, открывать кейс заново не нужно
+        } else {
+            _ = try key(caseID)
+            let oldSecret: Data
+            do { oldSecret = try await biometricSecret(caseID, reason: "Сменить ключ кейса", delay: false) }
+            catch { throw VaultError.server("Ключ недоступен на этом устройстве") }
+            let files = try await allFiles(caseID)
+            // Старый файл удаляется сразу после замены, поэтому одновременно нужно место только под самый большой файл.
+            let usage = try await mapped { try await api.account.storageUsage() }
+            let biggest = files.map(\.ciphertextSize).max() ?? 0
+            if usage.usedBytes + biggest + Int64(CryptoService.sealOverhead + 1) > usage.limitBytes {
+                throw VaultError.quotaExceeded(limitBytes: usage.limitBytes)
+            }
+            do { j = try RotationJournal.begin(caseId: caseID, oldSecret: oldSecret, newSecret: KeyFormat.generateSecret(),
+                                               fileIds: files.map(\.id)) }
+            catch { throw VaultError.server("Не удалось начать смену ключа") }
+            // Журнал в Keychain ДО первой записи на сервер: иначе после сбоя новый ключ будет потерян.
+            do { try store.save(j) } catch { throw VaultError.server("Не удалось сохранить журнал смены ключа в связке ключей") }
+        }
+
+        let oldKey = CryptoService.caseKey(fromSecret: j.oldSecret)
+        let newKey = CryptoService.caseKey(fromSecret: j.newSecret)
+        func save() throws {
+            do { try store.save(j) } catch { throw VaultError.server("Не удалось сохранить журнал смены ключа в связке ключей") }
+        }
+
+        // Фаза files: каждый файл пересоздаётся под новым id, потом старый удаляется вместе с версиями.
+        if j.phase == .files {
+            while true {
+                let current = try await allFiles(caseID)
+                let fresh = current.map(\.id).filter { !j.knownIds.contains($0) }
+                if !fresh.isEmpty { try j.addFiles(fresh); try save() }   // файл добавил редактор, пока шла ротация
+                guard let oldId = j.pendingFiles.first else { break }
+                let newId = j.newId(for: oldId)!
+                let cur = current.first { $0.id == oldId }
+                let already = current.first { $0.id == newId }
+                guard let cur else {
+                    // Старого файла уже нет: его заменили до сбоя или удалил другой участник. Делать нечего.
+                    try j.markDone(oldId: oldId); try save(); fileIndex[oldId] = nil
+                    continue
+                }
+                if already != nil { try? await api.files.purge(id: newId) }   // недозагруженная копия от прошлой попытки
+                let (plain, old) = try await fetchPlain(cur, using: oldKey)
+                var m = old
+                m.format = 2
+                let blob = try CryptoService.sealBound(plain, key: newKey, purpose: .content, caseId: caseID, fileId: newId)
+                let sha = CryptoService.sha256Hex(blob)
+                let sealedMeta = try CryptoService.sealBound(try json(m), key: newKey, purpose: .metadata, caseId: caseID, fileId: newId)
+                let rec = FileRecordDTO(id: newId, caseId: caseID, sealedMetadata: sealedMeta, ciphertextSize: Int64(blob.count),
+                                        ciphertextSha256: sha, revision: 0, createdAt: cur.createdAt, updatedAt: Date(), deletedAt: nil)
+                let created = try await mapped { try await api.files.create(rec) }
+                do { try await mapped { try await api.files.uploadCiphertext(fileId: created.id, data: blob, sha256: sha) { _ in } } }
+                catch { _ = try? await api.files.purge(id: created.id); throw error }
+                if cur.deletedAt != nil { try await mapped { try await api.files.softDelete(id: created.id) } }
+                try await mapped { try await api.files.purge(id: oldId) }   // старый файл и все его версии
+                try j.markDone(oldId: oldId); try save()
+                fileIndex[oldId] = nil; fileIndex[created.id] = created
+            }
+            try j.advance(to: .header); try save()
+        }
+
+        // Фаза header: новый keyCheck и новая обёртка под 12 слов.
+        if j.phase == .header {
+            if j.recoveryWords == nil { j.recoveryWords = RecoveryWords.generate(); try save() }
+            let vk = try await vaultKey()
+            var rec = try await record(caseID, fresh: true)
+            guard var h = try await header(of: rec) else { throw VaultError.server("Кейс создан на другом устройстве") }
+            h.keyCheck = CryptoService.keyCheck(for: newKey)
+            let expected = rec.revision
+            rec.sealedHeader = try CryptoService.seal(try json(h), key: vk)
+            rec.recoveryWrappedKey = try CryptoService.wrapSecret(j.newSecret, words: j.recoveryWords ?? [], rounds: kdfRounds)
+            let updated = try await mapped { try await api.cases.update(rec, expectedRevision: expected) }
+            records[caseID] = updated; headers[caseID] = h; names[caseID] = h
+            try j.advance(to: .members); try save()
+        }
+
+        return KeyRotationHandoff(newSecret: j.newSecret, recoveryWords: j.recoveryWords ?? [], keyString: KeyFormat.format(j.newSecret))
+    }
+
+    func finishKeyRotation(caseID: String) async throws {
+        if decoy != nil { throw VaultError.server("Недоступно") }
+        let store = try await journalStore()
+        let j: RotationJournal?
+        do { j = try store.load(caseId: caseID) } catch { throw VaultError.server("Журнал смены ключа повреждён") }
+        guard let j else { return }   // уже завершено
+        guard j.phase >= .members else { throw VaultError.server("Смена ключа ещё не дошла до рассылки участникам") }
+        // Сначала новый секрет в Keychain, потом удаляем журнал: при сбое между ними повтор безопасен.
+        do { try keys.setCaseSecret(j.newSecret, caseID: caseID, policy: secretPolicy) }
+        catch { throw VaultError.server("Не удалось сохранить новый ключ в связке ключей") }
+        // Открытый кейс остаётся открытым (с новым ключом). Если смену продолжали после сбоя при закрытом кейсе, он остаётся закрытым:
+        // Face ID не обходится, пользователь откроет кейс обычным способом.
+        if unlocked[caseID] != nil { unlocked[caseID] = CryptoService.caseKey(fromSecret: j.newSecret) }
+        tracker.reset(caseID)
+        fileIndex = fileIndex.filter { $0.value.caseId != caseID }
+        store.clear(caseId: caseID)
+    }
+
     // MARK: Файлы
     private func metadata(_ r: FileRecordDTO, key k: SymmetricKey) throws -> FileMetadata {
-        do { return try unjson(FileMetadata.self, try CryptoService.open(r.sealedMetadata, key: k)) }
-        catch { throw VaultError.integrityFailed(fileID: r.id) }
+        do {
+            let raw = try CryptoService.openBound(r.sealedMetadata, key: k, purpose: .metadata, caseId: r.caseId, fileId: r.id,
+                                                  allowLegacy: true)
+            return try unjson(FileMetadata.self, raw)
+        } catch { throw VaultError.integrityFailed(fileID: r.id) }
     }
     private func vaultFile(_ r: FileRecordDTO, _ m: FileMetadata?) -> VaultFile {
         VaultFile(id: r.id, caseID: r.caseId, name: m?.name ?? "Зашифрованный файл", kind: m?.kind ?? .other,
@@ -514,15 +703,17 @@ actor VaultRepositoryImpl: VaultRepository {
         let k = try key(caseID)
         progress(UploadProgress(stage: .encrypting, fraction: 0))
         let usage = try await mapped { try await api.account.storageUsage() }
-        if usage.usedBytes + Int64(data.count + CryptoService.sealOverhead) > usage.limitBytes {
+        if usage.usedBytes + Int64(data.count + CryptoService.sealOverhead + 1) > usage.limitBytes {
             throw VaultError.quotaExceeded(limitBytes: usage.limitBytes)
         }
+        let fileId = newID()
         let meta = FileMetadata(name: name, kind: kind, plainBytes: Int64(data.count), note: note, favorite: false, offline: false,
-                                contentSha256: CryptoService.sha256Hex(data), ocrText: ocrText)
-        let blob = try CryptoService.seal(data, key: k)
+                                contentSha256: CryptoService.sha256Hex(data), ocrText: ocrText, format: 2)
+        let blob = try CryptoService.sealBound(data, key: k, purpose: .content, caseId: caseID, fileId: fileId)
         let sha = CryptoService.sha256Hex(blob)
         let now = Date()
-        let rec = FileRecordDTO(id: newID(), caseId: caseID, sealedMetadata: try CryptoService.seal(try json(meta), key: k),
+        let sealedMeta = try CryptoService.sealBound(try json(meta), key: k, purpose: .metadata, caseId: caseID, fileId: fileId)
+        let rec = FileRecordDTO(id: fileId, caseId: caseID, sealedMetadata: sealedMeta,
                                 ciphertextSize: Int64(blob.count), ciphertextSha256: sha, revision: 0, createdAt: now, updatedAt: now, deletedAt: nil)
         progress(UploadProgress(stage: .encrypting, fraction: 1))
         let created = try await mapped { try await api.files.create(rec) }
@@ -556,12 +747,13 @@ actor VaultRepositoryImpl: VaultRepository {
     }
 
     /// Скачать, проверить хэши, расшифровать.
-    private func fetchPlain(_ r: FileRecordDTO) async throws -> (Data, FileMetadata) {
-        let k = try key(r.caseId)
+    private func fetchPlain(_ r: FileRecordDTO) async throws -> (Data, FileMetadata) { try await fetchPlain(r, using: try key(r.caseId)) }
+    private func fetchPlain(_ r: FileRecordDTO, using k: SymmetricKey) async throws -> (Data, FileMetadata) {
         let blob = try await mapped { try await api.files.downloadCiphertext(fileId: r.id) }
         guard CryptoService.sha256Hex(blob) == r.ciphertextSha256 else { throw VaultError.integrityFailed(fileID: r.id) }
-        guard let plain = try? CryptoService.open(blob, key: k) else { throw VaultError.integrityFailed(fileID: r.id) }
         let m = try metadata(r, key: k)
+        guard let plain = try? CryptoService.openBound(blob, key: k, purpose: .content, caseId: r.caseId, fileId: r.id,
+                                                       allowLegacy: !m.contentIsBound) else { throw VaultError.integrityFailed(fileID: r.id) }
         guard CryptoService.sha256Hex(plain) == m.contentSha256 else { throw VaultError.integrityFailed(fileID: r.id) }
         return (plain, m)
     }
@@ -585,7 +777,7 @@ actor VaultRepositoryImpl: VaultRepository {
         if let favorite { m.favorite = favorite }
         if let offline { m.offline = offline }
         let expected = r.revision
-        r.sealedMetadata = try CryptoService.seal(try json(m), key: k)
+        r.sealedMetadata = try CryptoService.sealBound(try json(m), key: k, purpose: .metadata, caseId: r.caseId, fileId: r.id)
         let updated = try await mapped { try await api.files.update(r, expectedRevision: expected) }
         fileIndex[id] = updated
         return vaultFile(updated, m)
@@ -606,7 +798,8 @@ actor VaultRepositoryImpl: VaultRepository {
         var out = [FileVersion(id: "current", name: cur.name, kind: cur.kind, bytes: cur.plainBytes, createdAt: r.updatedAt, isCurrent: true)]
         let vs = try await mapped { try await api.files.listVersions(fileId: fileID) }
         for v in vs {
-            let m = (try? CryptoService.open(v.sealedMetadata, key: k)).flatMap { try? unjson(FileMetadata.self, $0) }
+            let m = (try? CryptoService.openBound(v.sealedMetadata, key: k, purpose: .metadata, caseId: r.caseId, fileId: fileID,
+                                                  allowLegacy: true)).flatMap { try? unjson(FileMetadata.self, $0) }
             out.append(FileVersion(id: v.id, name: m?.name ?? "Версия", kind: m?.kind ?? .other, bytes: m?.plainBytes ?? v.ciphertextSize,
                                    createdAt: v.createdAt, isCurrent: false))
         }
@@ -622,9 +815,11 @@ actor VaultRepositoryImpl: VaultRepository {
         progress(UploadProgress(stage: .encrypting, fraction: 0))
         var m = try metadata(r, key: k)
         m.plainBytes = Int64(data.count); m.contentSha256 = CryptoService.sha256Hex(data)
-        let blob = try CryptoService.seal(data, key: k)
+        m.format = 2   // новое содержимое всегда в v2
+        let blob = try CryptoService.sealBound(data, key: k, purpose: .content, caseId: r.caseId, fileId: fileID)
         let sha = CryptoService.sha256Hex(blob)
-        let req = ReplaceFileRequest(sealedMetadata: try CryptoService.seal(try json(m), key: k), ciphertextSize: Int64(blob.count),
+        let sealedMeta = try CryptoService.sealBound(try json(m), key: k, purpose: .metadata, caseId: r.caseId, fileId: fileID)
+        let req = ReplaceFileRequest(sealedMetadata: sealedMeta, ciphertextSize: Int64(blob.count),
                                      ciphertextSha256: sha, expectedRevision: r.revision)
         progress(UploadProgress(stage: .encrypting, fraction: 1))
         let updated = try await mapped { try await api.files.replaceContent(fileId: fileID, request: req) }
@@ -653,9 +848,12 @@ actor VaultRepositoryImpl: VaultRepository {
         guard let v = vs.first(where: { $0.id == versionID }) else { throw VaultError.server("Версия не найдена") }
         let blob = try await mapped { try await api.files.downloadVersionCiphertext(versionId: versionID) }
         guard CryptoService.sha256Hex(blob) == v.ciphertextSha256 else { throw VaultError.integrityFailed(fileID: fileID) }
-        guard let plain = try? CryptoService.open(blob, key: k) else { throw VaultError.integrityFailed(fileID: fileID) }
         // Сервер задаёт ciphertextSha256 сам, поэтому сверяем ещё и хэш открытого содержимого из запечатанных метаданных версии.
-        guard let metaRaw = try? CryptoService.open(v.sealedMetadata, key: k), let meta = try? unjson(FileMetadata.self, metaRaw),
+        guard let metaRaw = try? CryptoService.openBound(v.sealedMetadata, key: k, purpose: .metadata, caseId: r.caseId, fileId: fileID,
+                                                         allowLegacy: true),
+              let meta = try? unjson(FileMetadata.self, metaRaw),
+              let plain = try? CryptoService.openBound(blob, key: k, purpose: .content, caseId: r.caseId, fileId: fileID,
+                                                       allowLegacy: !meta.contentIsBound),
               CryptoService.sha256Hex(plain) == meta.contentSha256 else { throw VaultError.integrityFailed(fileID: fileID) }
         return plain
     }
@@ -723,11 +921,15 @@ actor VaultRepositoryImpl: VaultRepository {
             throw VaultError.quotaExceeded(limitBytes: usage.limitBytes)
         }
         for r in recs {
-            let (plain, m) = try await fetchPlain(r)
-            let blob = try CryptoService.seal(plain, key: target)
+            let (plain, old) = try await fetchPlain(r)
+            var m = old
+            m.format = 2   // перенос заново шифрует содержимое под новый кейс и новый id
+            let newId = newID()
+            let blob = try CryptoService.sealBound(plain, key: target, purpose: .content, caseId: toCaseID, fileId: newId)
             let sha = CryptoService.sha256Hex(blob)
             let now = Date()
-            let rec = FileRecordDTO(id: newID(), caseId: toCaseID, sealedMetadata: try CryptoService.seal(try json(m), key: target),
+            let sealedMeta = try CryptoService.sealBound(try json(m), key: target, purpose: .metadata, caseId: toCaseID, fileId: newId)
+            let rec = FileRecordDTO(id: newId, caseId: toCaseID, sealedMetadata: sealedMeta,
                                     ciphertextSize: Int64(blob.count), ciphertextSha256: sha, revision: 0, createdAt: now, updatedAt: now, deletedAt: nil)
             let created = try await mapped { try await api.files.create(rec) }
             do { try await mapped { try await api.files.uploadCiphertext(fileId: created.id, data: blob, sha256: sha) { _ in } } }
@@ -831,6 +1033,16 @@ actor VaultRepositoryImpl: VaultRepository {
     func makeHistoryStore() async -> HistoryStore? {
         guard let k = persistenceKey() else { return nil }
         return try? FileHistoryStore(key: k, baseDirectory: persistenceDirectory)
+    }
+
+    func eraseAllLocalData() async {
+        // В приманке не стираем ничего: иначе по «исчезнувшим» данным было бы видно, что это приманка.
+        guard decoy == nil else { return }
+        // Сначала файлы (им нужен ключ устройства из Keychain), потом Keychain целиком.
+        await clearLocalPersistence(wipeChats: true)
+        keys.deleteAll()
+        unlocked.removeAll(); records.removeAll(); headers.removeAll(); names.removeAll(); fileIndex.removeAll()
+        accountID = nil; kdfRounds = nil
     }
 
     func clearLocalPersistence(wipeChats: Bool) async {
