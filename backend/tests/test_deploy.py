@@ -49,3 +49,15 @@ def test_no_database_settings_fails(monkeypatch):
         assert "POSTGRES_PASSWORD" in str(e)
     else:
         raise AssertionError("expected a config error")
+
+
+def test_migrations_have_one_head():
+    """Merged branches can each add a migration; two heads make `alembic upgrade head` fail at container start."""
+    from pathlib import Path
+
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+    root = Path(__file__).parent.parent
+    cfg = Config(str(root / "alembic.ini"))
+    cfg.set_main_option("script_location", str(root / "migrations"))
+    assert len(ScriptDirectory.from_config(cfg).get_heads()) == 1
