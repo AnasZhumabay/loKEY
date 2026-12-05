@@ -1,4 +1,4 @@
-# Создаёт первую версию секретов в Secret Manager. Запускать один раз на окружение
+﻿# Создаёт первую версию секретов в Secret Manager. Запускать один раз на окружение
 # после terraform apply. Значения не попадают ни в Terraform state, ни в git.
 #   powershell -ExecutionPolicy Bypass -File .\scripts\init-secrets.ps1 -ProjectId lo-key-516005
 param(
