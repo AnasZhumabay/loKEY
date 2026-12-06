@@ -30,7 +30,7 @@ DNS у регистратора:
   staging-api.lo-key.org    → A-запись, IP lokey-staging-1
 ```
 
-Клиенты (iOS, веб, Android) ходят в API по HTTPS. На VM работает Docker Compose: `caddy` (HTTPS, Let's Encrypt) → `api` (FastAPI, :8080) → `db` (PostgreSQL 16), блобы на томе `/data/blobs`. Сами контейнеры ставит `deploy.yml`, Terraform готовит только пустой хост с Docker и Ops Agent.
+Клиенты (iOS, веб, Android) ходят в API по HTTPS. На VM работает Docker Compose: `caddy` (HTTPS, Let's Encrypt) → `api` (FastAPI, :8080) → `db` (PostgreSQL 16), блобы на томе `/data/blobs`. Сами контейнеры ставит CI (`api.yml`, см. раздел CI/CD), Terraform готовит только пустой хост с Docker и Ops Agent.
 
 ## Проекты
 
@@ -126,7 +126,8 @@ infra/
 | --- | --- |
 | Значения секретов | `scripts/init-secrets.ps1`, чтобы они не попали в state |
 | DNS-записи | у регистратора по output `dns_records` и `firebase_dns_records` |
-| Контейнеры приложения, cron бэкапа | `deploy.yml` и `docker-compose.prod.yml` на этапе деплоя |
+| Контейнеры приложения | CI: `api.yml`, файлы стека в `backend/deploy/gcp/` |
+| Ночной `pg_dump` в бакет бэкапов | ещё не сделан, пока только снапшоты диска |
 | Лог-алерты на 5xx и ошибку бэкапа | после первого деплоя, когда известен формат логов |
 | Защита ветки, Dependabot, CodeQL | настройки GitHub, отдельно |
 
@@ -136,7 +137,7 @@ infra/
 | --- | --- | --- |
 | `backend-ci.yml` | PR с изменениями в `backend/` | ruff, pytest на PostgreSQL 16 |
 | `api.yml` | push в `main` с изменениями в `backend/`, или вручную | тесты → образ `api:sha-<commit>` в реестр → staging → prod; ручной запуск с `tag` = откат |
-| `_deploy-vm.yml` | вызывается из `api.yml` | IAP SSH на VM, копирует `backend/deploy/gcp/`, `deploy.sh` пишет `.env` из Secret Manager и делает `docker compose up --wait`, затем проверка `/health/ready` |
+| `_deploy-vm.yml` | вызывается из `api.yml` | IAP SSH на VM (повтор, если OS Login не пустил: код 255), копирует `backend/deploy/gcp/`, `deploy.sh` пишет `.env` из Secret Manager и делает `docker compose up --wait`, затем проверка `/health/ready` |
 | `web.yml` | PR и push в `main` с изменениями в `web/` | тесты и сборка; из `main` выкладка на Firebase Hosting |
 
 Вход в GCP только через Workload Identity Federation (`github-deployer@` в каждом проекте), ключей нет. Prod ждёт подтверждения, если у GitHub-окружения `production` включены Required reviewers.

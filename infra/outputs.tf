@@ -23,7 +23,7 @@ output "backups_bucket" {
 }
 
 output "github_variables" {
-  description = "Значения для GitHub → Settings → Environments → Variables."
+  description = "Значения для .github/workflows/api.yml и web.yml: проект, WIF-провайдер, сервисный аккаунт."
   value = {
     GCP_PROJECT_ID   = var.project_id
     GCP_ZONE         = var.zone

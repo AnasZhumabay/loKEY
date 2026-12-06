@@ -16,8 +16,8 @@ gcloud secrets versions access latest --secret lokey-secret-key --project <ст�
 ```
 
    То же для `postgres-password`.
-5. Обновить GitHub Variables (`GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`) и перезапустить `image.yml`: образ соберётся в новый реестр.
+5. Вписать новые ID проектов, WIF-провайдеры и сервисные аккаунты (`terraform output github_variables`) в `.github/workflows/api.yml`, `.github/workflows/web.yml` и `web/.firebaserc`.
 6. Остановить API на старой VM, сделать финальный `pg_dump -Fc` и перенести блобы: `gcloud storage rsync -r gs://<старый>-backups gs://<новый>-backups`.
-7. Восстановить дамп и блобы на новой VM, запустить `deploy.yml`, проверить `/health/ready`.
+7. Запустить workflow `api` (Run workflow): он соберёт образ в новый реестр и поднимет стек на новых VM. Восстановить дамп в контейнер `db` (`pg_restore`) и блобы в `/data/blobs`, проверить `/health/ready`.
 8. Переключить A-записи `api.` и `staging-api.` на новые IP (`terraform output dns_records`), перепривязать домен в Firebase Hosting.
 9. Неделю держать старые проекты остановленными, потом снять `deletion_protection` и `deletion_policy` и выполнить `terraform destroy` в старом state.
