@@ -52,4 +52,6 @@ jobs:
         run: ruff check .
 
       - name: Pytest
+        # Запускается и при ошибках ruff, чтобы за один прогон были видны оба результата.
+        if: ${{ !cancelled() }}
         run: pytest -q
