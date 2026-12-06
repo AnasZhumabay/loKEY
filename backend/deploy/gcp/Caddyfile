@@ -1,0 +1,23 @@
+# Только API: веб-клиент раздаёт Firebase Hosting (app.lo-key.org).
+{$LOKEY_DOMAIN} {
+	# Шифротекст не сжимается, поэтому без encode.
+	request_body {
+		max_size 6GB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+	# Логи доступа выключены намеренно: они записывали бы, кто с кем и когда общается.
+
+	@api path /v1/* /health /health/*
+	handle @api {
+		reverse_proxy api:8080
+	}
+
+	handle {
+		respond 404
+	}
+}

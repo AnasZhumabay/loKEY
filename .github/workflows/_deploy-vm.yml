@@ -1,0 +1,81 @@
+# Выкладка образа api на одну VM через IAP SSH. Вызывается из api.yml для staging и prod.
+name: deploy-vm
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      project_id:
+        type: string
+        required: true
+      zone:
+        type: string
+        required: true
+      vm:
+        type: string
+        required: true
+      wif_provider:
+        type: string
+        required: true
+      service_account:
+        type: string
+        required: true
+      domain:
+        type: string
+        required: true
+      image:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: ${{ inputs.environment }}
+      url: https://${{ inputs.domain }}/health/ready
+    env:
+      SSH: >-
+        gcloud compute ssh ${{ inputs.vm }}
+        --project ${{ inputs.project_id }} --zone ${{ inputs.zone }}
+        --tunnel-through-iap --quiet
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ inputs.wif_provider }}
+          service_account: ${{ inputs.service_account }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Copy stack files
+        run: |
+          gcloud compute scp backend/deploy/gcp/compose.yml backend/deploy/gcp/Caddyfile backend/deploy/gcp/deploy.sh \
+            ${{ inputs.vm }}:/tmp/ \
+            --project ${{ inputs.project_id }} --zone ${{ inputs.zone }} --tunnel-through-iap --quiet
+          $SSH --command "sudo install -d -m 0750 /opt/lokey && \
+            sudo install -m 0644 /tmp/compose.yml /tmp/Caddyfile /opt/lokey/ && \
+            sudo install -m 0755 /tmp/deploy.sh /opt/lokey/ && \
+            rm -f /tmp/compose.yml /tmp/Caddyfile /tmp/deploy.sh"
+
+      - name: Deploy ${{ inputs.image }}
+        run: $SSH --command "sudo bash /opt/lokey/deploy.sh '${{ inputs.image }}' '${{ inputs.domain }}'"
+
+      - name: Check https://${{ inputs.domain }}/health/ready
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 10 "https://${{ inputs.domain }}/health/ready"; then
+              echo; curl -fsS "https://${{ inputs.domain }}/health"; echo
+              exit 0
+            fi
+            echo "not ready yet ($i/30)"; sleep 10
+          done
+          echo "::error::${{ inputs.domain }} is not ready"
+          exit 1

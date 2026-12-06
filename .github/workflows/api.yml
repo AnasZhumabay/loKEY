@@ -1,0 +1,109 @@
+# Бэкенд: тесты → образ в Artifact Registry → staging → prod.
+# Prod ждёт подтверждения, если в настройках репозитория у окружения production включены
+# Required reviewers (Settings → Environments → production).
+# Откат: Run workflow с полем tag = предыдущий тег (sha-<commit>), сборка и тесты пропускаются.
+name: api
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/api.yml"
+      - ".github/workflows/_deploy-vm.yml"
+      - ".github/workflows/backend-ci.yml"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Существующий тег образа для отката, например sha-1a2b3c4. Пусто = собрать из текущего коммита."
+        required: false
+        default: ""
+
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  IMAGE: europe-west1-docker.pkg.dev/lo-key-516005/lokey/api
+
+jobs:
+  test:
+    if: ${{ !inputs.tag }}
+    uses: ./.github/workflows/backend-ci.yml
+
+  build:
+    needs: test
+    if: ${{ !inputs.tag }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: meta
+        run: echo "image=${IMAGE}:sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/192793570594/locations/global/workloadIdentityPools/github/providers/github-oidc
+          service_account: github-deployer@lo-key-516005.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Build and push
+        run: |
+          gcloud auth configure-docker europe-west1-docker.pkg.dev --quiet
+          docker build --pull -t "${{ steps.meta.outputs.image }}" backend
+          docker push "${{ steps.meta.outputs.image }}"
+
+  image:
+    needs: build
+    if: always() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.tag))
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.pick.outputs.image }}
+    steps:
+      - id: pick
+        env:
+          BUILT: ${{ needs.build.outputs.image }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ -n "$TAG" ]; then
+            case "$TAG" in sha-*) ;; *) echo "::error::tag must look like sha-<commit>"; exit 1 ;; esac
+            echo "image=${IMAGE}:${TAG}" >> "$GITHUB_OUTPUT"
+          else
+            echo "image=${BUILT}" >> "$GITHUB_OUTPUT"
+          fi
+
+  staging:
+    needs: image
+    if: always() && needs.image.result == 'success'
+    uses: ./.github/workflows/_deploy-vm.yml
+    with:
+      environment: staging
+      project_id: lo-key-staging-516005
+      zone: us-central1-a
+      vm: lokey-staging-1
+      wif_provider: projects/1015001457165/locations/global/workloadIdentityPools/github/providers/github-oidc
+      service_account: github-deployer@lo-key-staging-516005.iam.gserviceaccount.com
+      domain: staging-api.lo-key.org
+      image: ${{ needs.image.outputs.image }}
+
+  production:
+    needs: [image, staging]
+    if: always() && needs.staging.result == 'success'
+    uses: ./.github/workflows/_deploy-vm.yml
+    with:
+      environment: production
+      project_id: lo-key-516005
+      zone: europe-west1-b
+      vm: lokey-prod-1
+      wif_provider: projects/192793570594/locations/global/workloadIdentityPools/github/providers/github-oidc
+      service_account: github-deployer@lo-key-516005.iam.gserviceaccount.com
+      domain: api.lo-key.org
+      image: ${{ needs.image.outputs.image }}
