@@ -1,6 +1,6 @@
 # loKEY — выкладка на сервер (ветка `release`)
 
-Дата: 2026-12-06. Ветка `release` пока только локальная, в main не отправлена.
+Дата: 2026-12-06. Ветка `release` отправлена, PR #3 в main.
 **Слияние в main сразу выкатит всё в прод**: деплоит CI, образ `api:sha-<commit>`.
 
 ## Адреса
@@ -22,6 +22,8 @@
 2. **`security-backend-hardening`**: B-01…B-20, сброс ключа чата с паролем и 2FA.
 3. **`security-crypto`**: P0/P1, ротация ключей, «Выйти и стереть все данные».
 4. **Настройка под сервер** (см. ниже).
+5. **Свежий `main`** с инфраструктурой серверщика (`infra/`, PR #4).
+6. **Android** перенесён в папку `android/`.
 
 Как решены конфликты:
 
@@ -73,7 +75,9 @@ firebase deploy --only hosting
 - Debug → `https://staging-api.lo-key.org`
 - Release → `https://api.lo-key.org`
 
-### Android (`~/Desktop/loKEY-Android`, не закоммичено)
+### Android (папка `android/`)
+
+Отдельный Gradle-проект. Xcode его не видит: `project.yml` берёт только папки `loKEY*`. Сборка: `cd android && ./gradlew assembleDebug` (нужен `local.properties` с `sdk.dir`, в git он не попадает).
 
 `app/build.gradle.kts`, `API_BASE_URL`:
 
@@ -104,4 +108,4 @@ firebase deploy --only hosting
 
 ## Следующий шаг
 
-Отправить `release` и открыть PR в main или сразу слить в main. После слияния CI выкатит всё в прод.
+Слить PR #3 в main. Контейнеры ставит `deploy.yml` с `docker-compose.prod.yml` (см. `infra/ARCHITECTURE.md`), в main их пока нет: без них слияние ничего не выкатит.
