@@ -1,0 +1,10 @@
+# Скопировать в terraform.tfvars (он в .gitignore) и заполнить.
+billing_account    = "XXXXXX-XXXXXX-XXXXXX"
+org_id             = "000000000000"
+prod_project_id    = "lo-key-516005"
+prod_project_name  = "lo-key"
+staging_project_id = "lo-key-staging-516005"
+ops_project_id     = "lo-key-ops-516005"
+
+# billing_admins      = ["user:second.member@gmail.com"]
+# budget_alert_emails = ["devops@example.com"]
