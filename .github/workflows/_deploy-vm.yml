@@ -41,8 +41,10 @@ jobs:
       name: ${{ inputs.environment }}
       url: https://${{ inputs.domain }}/health/ready
     env:
-      SSH: >-
-        gcloud compute ssh ${{ inputs.vm }}
+      VM: ${{ inputs.vm }}
+      IMAGE: ${{ inputs.image }}
+      DOMAIN: ${{ inputs.domain }}
+      GCE_FLAGS: >-
         --project ${{ inputs.project_id }} --zone ${{ inputs.zone }}
         --tunnel-through-iap --quiet
     steps:
@@ -55,18 +57,39 @@ jobs:
 
       - uses: google-github-actions/setup-gcloud@v3
 
-      - name: Copy stack files
-        run: |
-          gcloud compute scp backend/deploy/gcp/compose.yml backend/deploy/gcp/Caddyfile backend/deploy/gcp/deploy.sh \
-            ${{ inputs.vm }}:/tmp/ \
-            --project ${{ inputs.project_id }} --zone ${{ inputs.zone }} --tunnel-through-iap --quiet
-          $SSH --command "sudo install -d -m 0750 /opt/lokey && \
-            sudo install -m 0644 /tmp/compose.yml /tmp/Caddyfile /opt/lokey/ && \
-            sudo install -m 0755 /tmp/deploy.sh /opt/lokey/ && \
-            rm -f /tmp/compose.yml /tmp/Caddyfile /tmp/deploy.sh"
-
       - name: Deploy ${{ inputs.image }}
-        run: $SSH --command "sudo bash /opt/lokey/deploy.sh '${{ inputs.image }}' '${{ inputs.domain }}'"
+        run: |
+          # Образ и домен попадают в команду на VM, поэтому принимаем только ожидаемый формат.
+          [[ "$IMAGE" =~ ^[a-z0-9.-]+/[a-z0-9._/-]+:[A-Za-z0-9._-]+$ ]] || { echo "::error::bad image: $IMAGE"; exit 1; }
+          [[ "$DOMAIN" =~ ^[a-z0-9.-]+$ ]] || { echo "::error::bad domain: $DOMAIN"; exit 1; }
+
+          # CI входит в GCP через Workload Identity Federation, поэтому на VM gcloud входит
+          # по короткоживущему сертификату OS Login, подписанному прямо перед подключением.
+          # Бывает, что VM ещё не видит свежий сертификат и не пускает ("Certificate info
+          # not found", ssh выходит с кодом 255), а через несколько секунд пускает.
+          # retry <255|any> <команда>: до 4 попыток с паузой 10, 20, 30 с.
+          # 255 = повторять, только если упал сам ssh, а не команда на VM.
+          retry() {
+            local on=$1 attempt code; shift
+            for attempt in 1 2 3 4; do
+              code=0
+              "$@" || code=$?
+              if [ "$code" -eq 0 ] || [ "$attempt" -eq 4 ] || { [ "$on" != any ] && [ "$code" -ne "$on" ]; }; then
+                return "$code"
+              fi
+              echo "::warning::${*:1:3} exited with ${code} (attempt ${attempt}/4), retrying in $((attempt * 10))s"
+              sleep $((attempt * 10))
+            done
+          }
+
+          # Два подключения: файлы стека в домашнюю папку, затем установка в /opt/lokey и deploy.sh.
+          retry any gcloud compute scp backend/deploy/gcp/compose.yml backend/deploy/gcp/Caddyfile \
+            backend/deploy/gcp/deploy.sh "${VM}:" $GCE_FLAGS
+          retry 255 gcloud compute ssh "$VM" $GCE_FLAGS --ssh-flag="-o ServerAliveInterval=30" --command "
+            sudo install -d -m 0750 /opt/lokey &&
+            sudo install -m 0644 compose.yml Caddyfile /opt/lokey/ &&
+            sudo install -m 0755 deploy.sh /opt/lokey/ &&
+            sudo bash /opt/lokey/deploy.sh '${IMAGE}' '${DOMAIN}'"
 
       - name: Check https://${{ inputs.domain }}/health/ready
         run: |

@@ -74,7 +74,7 @@ terraform output github_variables
 
 - A-записи `api.` и `staging-api.` создать у регистратора, TTL 300.
 - Записи Firebase добавить туда же, подтверждение домена займёт до суток.
-- `github_variables` записать в GitHub → Settings → Environments (`staging`, `production`) → Variables.
+- Значения из `github_variables` прописаны в `.github/workflows/api.yml` и `web.yml`. Если ID проектов другие, поменять их там.
 
 ## Проверка
 

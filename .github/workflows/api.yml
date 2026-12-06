@@ -74,7 +74,7 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           if [ -n "$TAG" ]; then
-            case "$TAG" in sha-*) ;; *) echo "::error::tag must look like sha-<commit>"; exit 1 ;; esac
+            [[ "$TAG" =~ ^sha-[0-9a-f]{7,40}$ ]] || { echo "::error::tag must look like sha-<commit>"; exit 1; }
             echo "image=${IMAGE}:${TAG}" >> "$GITHUB_OUTPUT"
           else
             echo "image=${BUILT}" >> "$GITHUB_OUTPUT"
