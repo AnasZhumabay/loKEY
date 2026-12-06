@@ -56,6 +56,37 @@ final class SharedCaseServiceImpl: SharedCaseService, @unchecked Sendable {
     }
     private func pendingAccount(_ caseId: String) -> String { "shared.pending.\(caseId)" }
 
+    // Эпоха ключа кейса (P1, защита от отката). Владелец хранит «текущую», участник «максимальную виденную».
+    // Эпоха входит в обёртку (SharedCaseWrap v2), на сервере отдельного поля нет.
+    private func epochAccount(_ caseId: String) -> String { "shared.epoch.\(caseId)" }
+    func pinnedEpoch(caseId: String) -> UInt32 {
+        guard let d = keys.read(epochAccount(caseId)), d.count == 4 else { return 0 }
+        return d.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+    }
+    private func setEpoch(_ e: UInt32, caseId: String) {
+        var d = Data(); withUnsafeBytes(of: e.bigEndian) { d.append(contentsOf: $0) }
+        try? keys.write(d, account: epochAccount(caseId))
+    }
+
+    /// nil: имя получить не удалось, приглашение уйдёт без него, у участника будет нейтральное имя (безопасно, не блокирует).
+    private func caseNameBlob(caseId: String, secret: Data) async -> Data? {
+        guard let c = (try? await repo.listCases())?.first(where: { $0.id == caseId }) else { return nil }
+        let ck = CryptoService.caseKey(fromSecret: secret)
+        let value = SharedCaseName(name: c.name, icon: c.icon, keyCheck: CryptoService.keyCheck(for: ck))
+        return try? SharedCaseNameBlob.seal(value, secret: secret, caseId: caseId)
+    }
+
+    /// Заголовок участника из приглашения. Есть blob: сверяем его с ключом (подмена даёт `.wrongKey`).
+    /// Нет blob (приглашение от старой версии): нейтральное имя; сам секрет уже проверен тегом GCM обёртки.
+    private func localHeader(for inv: CaseInviteDTO, secret: Data) throws -> CaseHeader {
+        let keyCheck = CryptoService.keyCheck(for: CryptoService.caseKey(fromSecret: secret))
+        guard let blob = inv.caseNameCiphertext else {
+            return CaseHeader(name: "Общий кейс", icon: .key, level: .standard, favorite: false, keyCheck: keyCheck)
+        }
+        let n = try SharedCaseNameBlob.open(blob, secret: secret, caseId: inv.caseId)
+        return CaseHeader(name: n.name, icon: n.icon, level: .standard, favorite: false, keyCheck: n.keyCheck)
+    }
+
     // MARK: Протокол
     func members(caseId: String) async throws -> [SharedMember] {
         if await repo.isDecoy { return [] }
@@ -80,8 +111,12 @@ final class SharedCaseServiceImpl: SharedCaseService, @unchecked Sendable {
         // Секрет берётся из хранилища (может потребовать Face ID) и живёт в памяти только на время обёртки.
         let secret: Data = try await mapped { try KeyFormat.parse(try await repo.exportKey(caseID: caseId).keyString) }
         let wrapped = try SharedCaseWrap.wrap(secret: secret, sharedSecret: try await dh(with: contactId),
-                                              caseId: caseId, inviter: me, invitee: contactId)
-        try await mapped { try await api.invite(caseId: caseId, inviteeUserId: contactId, wrappedKeyForInvitee: wrapped, role: role) }
+                                              caseId: caseId, inviter: me, invitee: contactId,
+                                              epoch: pinnedEpoch(caseId: caseId))
+        // Имя и иконка для приглашённого: шифруются КЛЮЧОМ КЕЙСА (сервер их не видит), см. SharedCaseName.swift.
+        let nameBlob: Data? = await caseNameBlob(caseId: caseId, secret: secret)
+        try await mapped { try await api.invite(caseId: caseId, inviteeUserId: contactId, wrappedKeyForInvitee: wrapped, role: role,
+                                                caseNameCiphertext: nameBlob) }
         mark(caseId, shared: true)
     }
 
@@ -108,18 +143,23 @@ final class SharedCaseServiceImpl: SharedCaseService, @unchecked Sendable {
            (try? await repo.listCases())?.contains(where: { $0.id == inv.caseId }) == true { throw SharedCaseError.inviteMalformed }
         _ = try await mapped { try await api.accept(inviteId: inviteId) }
         let secret: Data
+        let epoch: UInt32
+        let header: CaseHeader
         do {
             guard let blob = try await mapped({ try await api.fetchWrappedKey(caseId: inv.caseId) }) else { throw SharedCaseError.inviteMalformed }
-            secret = try SharedCaseWrap.unwrap(blob, sharedSecret: try await dh(with: inv.fromUserId),
-                                               caseId: inv.caseId, inviter: inv.fromUserId, invitee: me)
+            let opened = try SharedCaseWrap.unwrapWithEpoch(blob, sharedSecret: try await dh(with: inv.fromUserId),
+                                                            caseId: inv.caseId, inviter: inv.fromUserId, invitee: me)
+            secret = opened.secret; epoch = opened.epoch
+            header = try localHeader(for: inv, secret: secret)
         } catch {
             // Ключ не подошёл: откатываем участие, чтобы не висеть «участником» без доступа.
             try? await api.revoke(caseId: inv.caseId, userId: me)
             throw error
         }
+        setEpoch(epoch, caseId: inv.caseId)   // явное присоединение задаёт точку отсчёта (повторное приглашение сбрасывает эпоху)
         var joined = strings(Self.joinedKey); joined.insert(inv.caseId); setStrings(joined, Self.joinedKey)
         mark(inv.caseId, shared: true)
-        do { try await repo.unlockSharedCase(id: inv.caseId, secret: secret) }
+        do { try await repo.adoptSharedCase(id: inv.caseId, secret: secret, header: header) }
         catch {
             // Запись кейса ещё не доступна этому устройству (нужен бэкенд): храним секрет в связке ключей для повторной попытки.
             try? keys.write(secret, account: pendingAccount(inv.caseId))
@@ -148,7 +188,7 @@ final class SharedCaseServiceImpl: SharedCaseService, @unchecked Sendable {
         keys.delete(pendingAccount(caseId))
         var joined = strings(Self.joinedKey); joined.remove(caseId); setStrings(joined, Self.joinedKey)
         mark(caseId, shared: false)
-        await repo.lockCase(id: caseId)
+        await repo.forgetSharedCase(id: caseId)   // удаляет локальный заголовок и закрывает кейс
     }
 
     func joinedCaseIds() async -> [String] { if await repo.isDecoy { return [] }; return Array(strings(Self.joinedKey)).sorted() }
@@ -158,7 +198,75 @@ final class SharedCaseServiceImpl: SharedCaseService, @unchecked Sendable {
         return shared.contains(caseId)
     }
 
-    /// TODO(backend): создать новый секрет, перешифровать sealed_header/файлы и разослать новым обёрнутые копии оставшимся участникам.
-    /// Нужны: атомарная смена ключа кейса на сервере (версия ключа), перезапись blob'ов. До тех пор честно сообщаем «не реализовано».
-    func rotateKeyAfterRevoke(caseId: String) async throws { throw SharedCaseError.notImplemented }
+    /// Клиент участника (P1). Владелец при смене ключа заново обернул секрет для каждого участника (`POST /invites` обновляет обёртку
+    /// на месте). Забираем свою обёртку, разворачиваем общим секретом с владельцем и, если секрет новый, сохраняем его.
+    /// Обёртку мог сделать только владелец (так на сервере), поэтому `inviter` в AAD — владелец. Подделать её сервер не может;
+    /// подсунуть старую обёртку (откат) может, но это даст лишь недоступность файлов, не утечку (см. Docs/CRYPTO_P1_DESIGN.md).
+    @discardableResult
+    func refreshSharedKey(caseId: String) async throws -> Bool {
+        if await repo.isDecoy { return false }
+        guard strings(Self.joinedKey).contains(caseId) else { return false }
+        let me = try await myID()
+        let list = try await mapped { try await api.listMembers(caseId: caseId) }
+        guard let mine = list.first(where: { $0.userId == me }), mine.status == .active,
+              let owner = list.first(where: { $0.role == .owner }), owner.userId != me else { return false }
+        guard let blob = try await mapped({ try await api.fetchWrappedKey(caseId: caseId) }) else { return false }
+        let secret: Data
+        let epoch: UInt32
+        let shared = try await dh(with: owner.userId)
+        do {
+            let opened = try SharedCaseWrap.unwrapWithEpoch(blob, sharedSecret: shared, caseId: caseId,
+                                                            inviter: owner.userId, invitee: me)
+            secret = opened.secret; epoch = opened.epoch
+        } catch { throw SharedCaseError.wrongKey }
+        // Откат: обёртка старее виденной. Ключ не меняем и эпоху не понижаем.
+        guard epoch >= pinnedEpoch(caseId: caseId) else { throw SharedCaseError.keyRollback }
+        let changed = try await mapped { try await repo.updateSharedCaseKey(id: caseId, secret: secret) }
+        setEpoch(epoch, caseId: caseId)
+        return changed
+    }
+
+    func eraseLocalState() async {
+        keys.deleteAll()
+        defaults.removeObject(forKey: Self.joinedKey)
+        defaults.removeObject(forKey: Self.declinedKey)
+        lock.lock(); shared.removeAll(); lock.unlock()
+    }
+
+    func refreshJoinedKeys() async {
+        for id in await joinedCaseIds() { _ = try? await refreshSharedKey(caseId: id) }
+    }
+
+    /// P1 (Docs/CRYPTO_P1_DESIGN.md). Порядок: репозиторий перешифровывает файлы и заголовок (фазы files, header), потом каждому
+    /// оставшемуся участнику (активному и приглашённому) уходит новая обёртка и новое имя, и только после этого ключ в Keychain
+    /// заменяется (commit). Если хоть одному участнику передать ключ не удалось, commit не выполняется: повторный вызов продолжит
+    /// с того же места (повторное приглашение заменяет обёртку, а не создаёт вторую).
+    @discardableResult
+    func rotateKeyAfterRevoke(caseId: String) async throws -> KeyRotationHandoff {
+        if await repo.isDecoy { throw SharedCaseError.notReady }
+        let me = try await myID()
+        let current = try await mapped { try await api.listMembers(caseId: caseId) }
+        guard let mine = current.first(where: { $0.userId == me }), SharedRolePolicy.canManage(mine.role) else { throw SharedCaseError.notOwner }
+        let handoff = try await mapped { try await repo.rotateCaseKey(caseID: caseId) }
+        let newEpoch = pinnedEpoch(caseId: caseId) &+ 1   // пишется только после commit: повтор после сбоя даст ту же эпоху
+
+        var failed: [String] = []
+        for m in current where m.userId != me && m.status != .revoked && SharedRolePolicy.canAssign(m.role) {
+            do {
+                let wrapped = try SharedCaseWrap.wrap(secret: handoff.newSecret, sharedSecret: try await dh(with: m.userId),
+                                                      caseId: caseId, inviter: me, invitee: m.userId, epoch: newEpoch)
+                let nameBlob = await caseNameBlob(caseId: caseId, secret: handoff.newSecret)
+                try await mapped { try await api.invite(caseId: caseId, inviteeUserId: m.userId, wrappedKeyForInvitee: wrapped,
+                                                        role: m.role, caseNameCiphertext: nameBlob) }
+            } catch { failed.append(m.displayName) }
+        }
+        guard failed.isEmpty else {
+            throw SharedCaseError.server("Не удалось передать новый ключ: \(failed.joined(separator: ", ")). "
+                                         + "Повторите смену ключа позже или отзовите доступ этим участникам.")
+        }
+        try await mapped { try await repo.finishKeyRotation(caseID: caseId) }
+        setEpoch(newEpoch, caseId: caseId)
+        _ = try? await members(caseId: caseId)
+        return handoff
+    }
 }

@@ -27,8 +27,8 @@ struct DeleteCaseSheet: View {
                     Image(systemName: "trash").font(.system(size: 24, weight: .medium))
                         .foregroundStyle(Color.lkDanger)
                         .frame(width: 56, height: 56)
-                        .background(Color(hex: 0xFF7A6E, opacity: 0.14), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color(hex: 0xFF7A6E, opacity: 0.4), lineWidth: 1))
+                        .background(Color.lkDanger.opacity(0.14), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.lkDanger.opacity(0.4), lineWidth: 1))
                     Text(verbatim: trf("Удалить кейс\n«%@»?", name))
                         .font(.lk(24, .heavy)).tracking(-0.7).lineSpacing(1)
                         .minimumScaleFactor(0.7)
@@ -51,7 +51,7 @@ struct DeleteCaseSheet: View {
                         .padding(.horizontal, 16).frame(height: 54)
                         .background(Color.lkBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(focused ? Color.lkDanger : Color.white.opacity(0.1), lineWidth: 1))
+                            .stroke(focused ? Color.lkDanger : Color.lkInk.opacity(0.1), lineWidth: 1))
                         .onChange(of: typed) { _, _ in cancelHold() }
                 }
 
@@ -66,7 +66,6 @@ struct DeleteCaseSheet: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .foregroundStyle(Color.lkText)
-        .preferredColorScheme(.dark)
         .onAppear { if snapshot == nil { snapshot = store.vaultCase(caseID) } }
         .onDisappear { cancelHold() }
     }
@@ -76,7 +75,7 @@ struct DeleteCaseSheet: View {
         let size = LKFormat.bytes(vaultCase?.bytes ?? 0)
         return (Text("Будут стёрты ") + Text(verbatim: "\(files) \(tr(Self.pluralFiles(files))) · \(size)").bold().foregroundColor(.lkText)
                 + Text(" и ключ кейса. Откатить это нельзя: даже если вы передумаете, мы не сможем ничего вернуть."))
-            .font(.lk(14, .medium)).foregroundStyle(Color(hex: 0xA9B0B8)).lineSpacing(3)
+            .font(.lk(14, .medium)).foregroundStyle(Color.lkSub).lineSpacing(3)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -86,7 +85,7 @@ struct DeleteCaseSheet: View {
         return ZStack {
             Capsule().fill(matches ? Color.lkDangerSolid : Color.lkTrack)
             GeometryReader { g in
-                Rectangle().fill(Color.white.opacity(0.22)).frame(width: g.size.width * progress)
+                Rectangle().fill(Color.lkInk.opacity(0.22)).frame(width: g.size.width * progress)
             }
             .clipShape(Capsule())
             HStack(spacing: 8) {
@@ -94,7 +93,7 @@ struct DeleteCaseSheet: View {
                 Text(label).lineLimit(1).minimumScaleFactor(0.75)
             }
             .font(.lk(16, .heavy))
-            .foregroundStyle(matches ? Color.white : Color(hex: 0x6E7681))
+            .foregroundStyle(matches ? Color.white : Color.lkMuted)
         }
         .frame(height: 56)
         .contentShape(Capsule())

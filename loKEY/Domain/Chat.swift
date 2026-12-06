@@ -143,6 +143,9 @@ protocol ChatRepository: Sendable {
     /// (в мок-режиме тоже nil, пока не передан явно). Повторный вызов с тем же аккаунтом допустим и подключает хранилище, если оно ещё не задано.
     func configure(accountID: String, username: String, historyStore: HistoryStore?) async throws
     func reset() async
+    /// F-18/F-20: стереть из связки ключей личность чата (приватный ключ), контакты и состояние сессий. Историю стирает хранилище
+    /// истории (`VaultRepository.eraseAllLocalData`). После этого при входе создаётся новая личность, старые контакты надо добавлять заново.
+    func eraseLocalKeys() async
 
     func myInvite() async throws -> ChatInvite
     /// Только для мок-режима: приглашение демо-собеседника. В «живом» режиме nil.
@@ -184,6 +187,7 @@ protocol ChatRepository: Sendable {
 }
 
 extension ChatRepository {
+    func eraseLocalKeys() async { await reset() }
     func configure(accountID: String, username: String) async throws {
         try await configure(accountID: accountID, username: username, historyStore: nil)
     }

@@ -219,7 +219,7 @@ private struct ReminderEditSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Capsule().fill(Color(hex: 0x3A414B)).frame(width: 40, height: 5).frame(maxWidth: .infinity)
+                Capsule().fill(Color.lkGrabber).frame(width: 40, height: 5).frame(maxWidth: .infinity)
                 Text(isNew ? "Новый срок" : "Изменить срок").font(.lk(22, .heavy)).accessibilityAddTraits(.isHeader)
 
                 field("Название") {
@@ -273,7 +273,7 @@ private struct ReminderEditSheet: View {
             }
             .padding(20)
         }
-        .preferredColorScheme(.dark).foregroundStyle(Color.lkText)
+        .foregroundStyle(Color.lkText)
         .confirmationDialog("Удалить напоминание?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Удалить", role: .destructive) { onDelete(reminder.id); dismiss() }
             Button("Отмена", role: .cancel) {}

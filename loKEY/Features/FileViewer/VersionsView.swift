@@ -61,7 +61,7 @@ struct VersionsSheet: View {
                         .font(.lk(13, .medium)).foregroundStyle(Color.lkMuted)
                     VStack(spacing: 0) {
                         ForEach(Array(versions.enumerated()), id: \.element.id) { i, v in
-                            if i > 0 { Rectangle().fill(Color.white.opacity(0.05)).frame(height: 1) }
+                            if i > 0 { Rectangle().fill(Color.lkInk.opacity(0.05)).frame(height: 1) }
                             row(v, number: versions.count - i).lkAppear(i)
                         }
                     }
@@ -84,7 +84,7 @@ struct VersionsSheet: View {
         HStack(spacing: 12) {
             Text("v\(number)").font(.lkMono(13, .bold)).foregroundStyle(v.isCurrent ? Color.lkBg : Color.lkText2)
                 .frame(width: 40, height: 40)
-                .background(v.isCurrent ? Color.lkAccent : Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(v.isCurrent ? Color.lkAccent : Color.lkInk.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(verbatim: v.isCurrent ? tr("Текущая") : trf("Версия %lld", number)).font(.lk(15, .bold))

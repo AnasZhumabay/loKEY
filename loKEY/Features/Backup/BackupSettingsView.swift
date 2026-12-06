@@ -9,6 +9,8 @@ struct BackupSettingsView: View {
     @State private var destination: BackupDestination = .iCloud
     @State private var pass = ""
     @State private var confirm = ""
+    /// Сгенерированная фраза, показанная пользователю, чтобы он её записал (SecureField её скрывает).
+    @State private var generated: String?
     @State private var last: Date?
     @State private var auto = false
     @State private var backups: [BackupSummary] = []
@@ -24,7 +26,7 @@ struct BackupSettingsView: View {
     @State private var task: Task<Void, Never>?
 
     private var strength: Int { SecurityRules.passphraseStrength(pass) }
-    private var canCreate: Bool { pass.count >= 10 && pass == confirm && !running }
+    private var canCreate: Bool { BackupPassphrasePolicy.isAcceptable(pass) && pass == confirm && !running }
 
     var body: some View {
         ScrollView {
@@ -109,7 +111,20 @@ struct BackupSettingsView: View {
 
     private var passphraseCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            LKField(title: tr("Фраза для копии")) { SecureField(tr("Не менее 10 символов"), text: $pass).textContentType(.newPassword) }
+            Button {
+                let p = BackupPassphrasePolicy.generate()
+                pass = p; confirm = p; generated = p
+            } label: { Label(tr("Сгенерировать фразу"), systemImage: "dice") }
+                .buttonStyle(.lkSecondary)
+            if let generated, generated == pass {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(generated).font(.lk(17, .bold)).textSelection(.disabled)
+                    Text(tr("Запишите эту фразу на бумаге. Без неё копию не открыть, восстановить фразу нельзя. Не отправляйте её по сети и не сохраняйте в заметках на телефоне."))
+                        .font(.lk(12, .medium)).foregroundStyle(Color.lkMuted)
+                }
+                .padding(12).lkCard()
+            }
+            LKField(title: tr("Фраза для копии")) { SecureField(tr("Не менее 12 символов"), text: $pass).textContentType(.newPassword) }
             HStack(spacing: 5) {
                 ForEach(0..<4, id: \.self) { i in
                     Capsule().fill(i < strength ? meterColor : Color.lkTrack).frame(height: 5)
@@ -117,12 +132,15 @@ struct BackupSettingsView: View {
             }
             .animation(reduceMotion ? nil : LKMotion.snappy, value: strength)
             .accessibilityElement().accessibilityLabel(tr("Надёжность фразы")).accessibilityValue("\(strength) / 4")
-            if !pass.isEmpty && pass.count < 10 {
-                Label(tr("Фраза слишком короткая: нужно не менее 10 символов"), systemImage: "exclamationmark.triangle")
+            if !pass.isEmpty && pass.count < BackupPassphrasePolicy.minLength {
+                Label(tr("Фраза слишком короткая: нужно не менее 12 символов"), systemImage: "exclamationmark.triangle")
                     .font(.lk(13, .semibold)).foregroundStyle(Color.lkWarn)
-            } else if !pass.isEmpty && strength < 2 {
-                Label(tr("Слабая фраза: добавьте длину, цифры и символы"), systemImage: "exclamationmark.triangle")
+            } else if !pass.isEmpty && !BackupPassphrasePolicy.isAcceptable(pass) {
+                Label(tr("Слишком слабая фраза: её можно подобрать. Нажмите «Сгенерировать фразу» или придумайте длиннее."), systemImage: "exclamationmark.triangle")
                     .font(.lk(13, .semibold)).foregroundStyle(Color.lkWarn)
+            } else if !pass.isEmpty && strength < 4 {
+                Label(tr("Для копии на сервере или в iCloud лучше сгенерированная фраза."), systemImage: "info.circle")
+                    .font(.lk(12, .medium)).foregroundStyle(Color.lkMuted)
             }
             LKField(title: tr("Повторите фразу"), error: (!confirm.isEmpty && confirm != pass) ? tr("Фразы не совпадают") : nil) {
                 SecureField("", text: $confirm).textContentType(.newPassword)

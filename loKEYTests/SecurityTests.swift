@@ -285,6 +285,24 @@ final class SecurityTests: XCTestCase {
         XCTAssertTrue(cachedAfter.isEmpty)
     }
 
+    func testDecoyRestartShowsRealProfileOffline() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lokey-decoy-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let keys = InMemoryKeyStore()
+        let (repo, _, _) = try await makeRepo(keys: keys, persistence: true, dir: dir)
+        try await repo.setDuressPIN("483920")
+        let ok = await repo.unlockAppWithDuress(pin: "483920")
+        XCTAssertTrue(ok)
+        // «перезапуск» без серверной сессии (офлайн): профиль из снимка, не «@me»
+        let repo2 = VaultRepositoryImpl(api: MockBackend.makeServices(latency: 0...0), keys: keys, seedDemo: false,
+                                        persistence: true, persistenceDirectory: dir)
+        let acc = try await XCTUnwrapAsync(await repo2.restoreSession())
+        XCTAssertEqual(acc.username, "tester")
+        XCTAssertFalse(acc.email.isEmpty)
+        let decoy = await repo2.isDecoy
+        XCTAssertTrue(decoy)
+    }
+
     private func XCTUnwrapAsync<T>(_ v: @autoclosure () async -> T?, file: StaticString = #filePath, line: UInt = #line) async throws -> T {
         guard let x = await v() else { XCTFail("nil", file: file, line: line); throw CancellationError() }
         return x

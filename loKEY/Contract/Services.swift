@@ -16,6 +16,8 @@ protocol AuthAPI: Sendable {
     func restoreSession() async -> SessionDTO?
     func logout() async throws
     func requestPasswordReset(email: String) async throws
+    /// 1.4.0
+    func confirmPasswordReset(email: String, code: String, newPassword: String) async throws
 }
 
 protocol AccountAPI: Sendable {
@@ -84,6 +86,16 @@ protocol AuditAPI: Sendable {
     func record(kind: AuditKind, caseId: String?) async throws
 }
 
+/// 1.4.0 · только добавления; по умолчанию «не реализовано», чтобы прежние реализации компилировались.
+extension AuthAPI {
+    /// Шаг 2 сброса пароля: код из письма + новый пароль. Все сеансы отзываются. `.validation` — неверный/просроченный код.
+    func confirmPasswordReset(email: String, code: String, newPassword: String) async throws { throw APIError.server("not_implemented") }
+}
+extension ChatAPI {
+    /// Заменяет публичный ключ чата после переустановки. Сервер разрешает только в течение 10 минут после входа (`.forbidden` иначе).
+    func resetIdentity(publicKey: Data) async throws -> ChatUserDTO { throw APIError.server("not_implemented") }
+}
+
 /// 1.2.0 · Защищённый чат. Все методы бросают ТОЛЬКО `APIError`.
 protocol ChatAPI: Sendable {
     /// Публикует (или обновляет) публичный ключ текущего пользователя. Идемпотентно.
@@ -96,6 +108,8 @@ protocol ChatAPI: Sendable {
     func fetch(limit: Int) async throws -> [ChatEnvelopeDTO]
     /// Подтверждение: сервер удаляет эти конверты из очереди.
     func acknowledge(ids: [String]) async throws
+    /// 1.4.0
+    func resetIdentity(publicKey: Data) async throws -> ChatUserDTO
 }
 
 /// Набор сервисов, который приложение получает целиком.

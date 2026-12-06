@@ -80,7 +80,7 @@ struct FavoritesView: View {
             .onAppear { guard !reduceMotion else { return }; withAnimation(.easeOut(duration: 1.8).repeatForever(autoreverses: false)) { starPulse = true } }
             Text("Нет открытых кейсов").font(.lk(22, .heavy)).tracking(-0.4)
             Text("Избранные файлы видны только из открытых кейсов. Откройте кейс, чтобы увидеть их здесь.")
-                .font(.lk(15, .medium)).foregroundStyle(Color(hex: 0xA9B0B8)).multilineTextAlignment(.center).lineSpacing(3)
+                .font(.lk(15, .medium)).foregroundStyle(Color.lkSub).multilineTextAlignment(.center).lineSpacing(3)
             Button("К кейсам") { router.tab = .cases }.buttonStyle(.lkPrimary).padding(.top, 8)
             Spacer()
         }
@@ -91,6 +91,7 @@ struct FavoritesView: View {
         VStack(spacing: 16) {
             Spacer()
             Image(systemName: "star.fill").font(.system(size: 40)).foregroundStyle(Color.lkWarn)
+                .modifier(LKSwing())
                 .frame(width: 112, height: 112)
                 .background(Color.lkWarn.opacity(0.1), in: RoundedRectangle(cornerRadius: 34, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 34, style: .continuous).stroke(Color.lkWarn.opacity(0.3), lineWidth: 1))
@@ -282,7 +283,7 @@ struct FavoritesView: View {
             Image(systemName: icon).font(.system(size: 32, weight: .semibold)).foregroundStyle(Color.lkAccent)
                 .frame(width: 84, height: 84).lkCard(radius: 28)
             Text(title).font(.lk(22, .heavy)).tracking(-0.4)
-            Text(text).font(.lk(15, .medium)).foregroundStyle(Color(hex: 0xA9B0B8)).multilineTextAlignment(.center).lineSpacing(3)
+            Text(text).font(.lk(15, .medium)).foregroundStyle(Color.lkSub).multilineTextAlignment(.center).lineSpacing(3)
             if let button {
                 Button(tr(button), action: action).buttonStyle(.lkPrimary).padding(.top, 10)
             }

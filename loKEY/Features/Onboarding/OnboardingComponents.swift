@@ -89,9 +89,9 @@ struct OnbRings: View {
     @State private var on = false
     var body: some View {
         ZStack {
-            Circle().stroke(Color.white.opacity(0.06), lineWidth: 1).frame(width: 236, height: 236)
+            Circle().stroke(Color.lkInk.opacity(0.06), lineWidth: 1).frame(width: 236, height: 236)
                 .scaleEffect(on ? 1.04 : 1)
-            Circle().stroke(Color.white.opacity(0.09), lineWidth: 1).frame(width: 178, height: 178)
+            Circle().stroke(Color.lkInk.opacity(0.09), lineWidth: 1).frame(width: 178, height: 178)
             Circle().fill(Color.lkAccent.opacity(0.06)).frame(width: 124, height: 124)
             Circle().stroke(Color.lkAccent.opacity(on ? 0.5 : 0.3), lineWidth: 1).frame(width: 124, height: 124)
         }

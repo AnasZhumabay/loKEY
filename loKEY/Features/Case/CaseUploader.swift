@@ -23,6 +23,7 @@ final class UploadModel: Identifiable {
     let caseName: String
     private(set) var items: [UploadItem]
     private(set) var finished = false
+    var started = false
 
     init(caseID: String, caseName: String, items: [UploadItem]) {
         self.caseID = caseID; self.caseName = caseName; self.items = items
@@ -74,6 +75,7 @@ final class UploadModel: Identifiable {
                 }
                 items[i].state = .done
             } catch {
+                NSLog("UploadModel addFile failed: \(type(of: error)) \(error) | bytes=\(data.count)")
                 items[i].state = .failed(Self.message(error))
             }
             items[i].data = nil
@@ -132,12 +134,14 @@ struct UploadSheet: View {
                     .buttonStyle(.lkPrimary).padding(20)
             }
         }
-        .background(Color.lkBg).foregroundStyle(Color.lkText).preferredColorScheme(.dark)
+        .background(Color.lkBg).foregroundStyle(Color.lkText)
         .interactiveDismissDisabled(!model.finished)
-        .task {
-            guard !started else { return }
+        .onAppear {
+            guard !started, !model.started else { return }
             started = true
-            await model.run(store: store)
+            model.started = true
+            // Отдельная задача: .task отменяется SwiftUI при пересоздании экрана (закрытие пикера/камеры), и запросы падали с «cancelled».
+            Task { @MainActor in await model.run(store: store) }
         }
     }
 

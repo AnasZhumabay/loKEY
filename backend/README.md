@@ -114,3 +114,13 @@ and fill in `loKEY/Core/Backend/LiveBackendV13.swift` (the 1.3.0 client calls ar
 6. ✅ 1:1 chat
 7. ✅ 1.3.0: shared cases, backups, groups, security events
 8. ✅ Cleanup jobs, rate limiting, HTTPS deploy config — ⬜ actual hosting (server + domain) not chosen yet
+
+## Dependencies are pinned (AUDIT_03 B-15)
+
+`requirements.lock` holds exact versions with SHA-256 hashes; the Dockerfile installs from it with `--require-hashes`
+and the base image is pinned by digest. To update after changing `pyproject.toml`:
+
+    docker run --rm -v "$PWD:/w" -w /w python:3.13-slim sh -c \
+      "pip install -q pip-tools && pip-compile --generate-hashes --strip-extras --allow-unsafe -o requirements.lock pyproject.toml"
+
+Then rebuild, run the tests, and check for known vulnerabilities (`pip install pip-audit && pip-audit -r requirements.lock`).

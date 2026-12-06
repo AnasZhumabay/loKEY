@@ -98,6 +98,7 @@ actor MockChatStore {
 struct MockChatAPI: ChatAPI {
     let s: MockChatStore
     func registerIdentity(publicKey: Data) async throws -> ChatUserDTO { try await s.register(publicKey) }
+    func resetIdentity(publicKey: Data) async throws -> ChatUserDTO { try await s.register(publicKey) }
     func findUser(id: String) async throws -> ChatUserDTO { try await s.find(id) }
     func send(_ envelope: ChatEnvelopeDTO) async throws { try await s.send(envelope) }
     func fetch(limit: Int) async throws -> [ChatEnvelopeDTO] { try await s.fetch(limit) }

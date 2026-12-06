@@ -1,0 +1,44 @@
+{
+  "a_id" : "acc-alice",
+  "a_priv_hex" : "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+  "a_pub_hex" : "4d27bcee3135c4944b28d27dd809b07be10c35160d20131caa7e85575498d07c",
+  "a_recv_key_hex" : "1845b55f29c6ed14adc4fda3b1ca071c5a21de1173e3d86761be3d5563e2d620",
+  "a_send_key_hex" : "9682a81ad5add3729dce339cab28f583d36ca4f673b1c3142344d1beb651d9c6",
+  "b_id" : "acc-bob",
+  "b_priv_hex" : "7778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f90919293949596",
+  "b_pub_hex" : "4eba782a2cb40e00bf2a5cb6cc0daf894fe096ee6f027006b5d0b65883d2bf29",
+  "b_recv_key_hex" : "9682a81ad5add3729dce339cab28f583d36ca4f673b1c3142344d1beb651d9c6",
+  "b_send_key_hex" : "1845b55f29c6ed14adc4fda3b1ca071c5a21de1173e3d86761be3d5563e2d620",
+  "invite_a" : "lokey:\/\/add?id=acc-alice&u=alice_k&k=TSe87jE1xJRLKNJ92Amwe-EMNRYNIBMcqn6FV1SY0Hw",
+  "invite_cyr" : "lokey:\/\/add?id=id\/7%20x&u=%D0%90%D0%BD%D0%BD%D0%B0&k=Trp4Kiy0DgC_Kly2zA2viU_glu5vAnAGtdC2WIPSvyk",
+  "messages" : [
+    {
+      "ciphertext_hex" : "0000000013264d887b3cdbb776ee0fb8e3d041a98906db3a47ce3208ce9152d8390a0f8e805c95200f6ce059c4c29fc1b721643dac31665b85dbba13fb1f9b55527a0345afb807409022d62e77124150ad",
+      "from" : "acc-alice",
+      "plain_json" : "{\"v\":1,\"ttl\":30,\"t\":\"Привет, Боб! 🔐\"}",
+      "to" : "acc-bob"
+    },
+    {
+      "ciphertext_hex" : "00000001c350770d23af50ed963d22ff120351758a58365417714a0230c14609715ae04f46b9f6ea5b7f843734d75bc0edfe4a1d833889583618",
+      "from" : "acc-alice",
+      "plain_json" : "{\"s\":\"heart\",\"t\":\"\",\"v\":1}",
+      "to" : "acc-bob"
+    },
+    {
+      "ciphertext_hex" : "00000002aeae5e567863c7a91fa2e7109ff2929d62b5ed70edd4e1d009732b0fdc3151ed9641d1c4714386f1010720a97a386493bcaf3eb801b72d223fdd9d0e11e8d6959e07bbcc414f2cf378513cc45546c0cc711bfd23f936f30fd78414e731abe6432694a379abec96925a496a086a19686da3268205ac8561fa8658b9592850",
+      "from" : "acc-alice",
+      "plain_json" : "{\"t\":\"ответ\",\"nf\":true,\"rp\":\"11111111-2222-4333-8444-555555555555\",\"rt\":\"Привет\",\"v\":1}",
+      "to" : "acc-bob"
+    },
+    {
+      "ciphertext_hex" : "00000000b5dd738394d95830561599ab609f74b999670da7e7ffbd94000b419353085a5dbd4d5d2273e7d74adaecbac68969ce2b2ef2e60dbea14cc7a5473cc4e28217d01bc7240314dd0fe396d35c6417029a9ffb2596b28c698af7afb875f9173414fe00a544237b72954e79ed654be9a4",
+      "from" : "acc-bob",
+      "plain_json" : "{\"t\":\"\",\"e\":\"❤️\",\"k\":\"react\",\"r\":\"11111111-2222-4333-8444-555555555555\",\"v\":1}",
+      "to" : "acc-alice"
+    }
+  ],
+  "safety_number" : "97859 64190 78986 02674\n70328 00245 31068 05172\n38196 02566 60565 82962",
+  "safety_number_ba" : "97859 64190 78986 02674\n70328 00245 31068 05172\n38196 02566 60565 82962",
+  "verify_hash" : "3kVGgJ76scCNIjpUrWF_V5cEFUvB5d3E6ZVFJLK1r9k",
+  "verify_qr_a" : "lokey:\/\/verify?a=acc-alice&b=acc-bob&h=3kVGgJ76scCNIjpUrWF_V5cEFUvB5d3E6ZVFJLK1r9k"
+}

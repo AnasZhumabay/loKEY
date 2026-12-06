@@ -10,6 +10,8 @@ protocol VaultRepository: Sendable {
     func login(identifier: String, password: String) async throws -> LoginOutcome
     func verifyMFA(challengeId: String, code: String) async throws -> AccountDTO
     func requestPasswordReset(email: String) async throws
+    /// Шаг 2: код из письма и новый пароль.
+    func confirmPasswordReset(email: String, code: String, newPassword: String) async throws
     func logout() async throws
 
     // MARK: Аккаунт
@@ -92,16 +94,56 @@ protocol VaultRepository: Sendable {
     func resumeOfflineSession(_ snapshot: AccountSnapshot) async -> AccountDTO?
     /// Зашифрованное хранилище истории чата для `ChatRepository.configure(…historyStore:)`.
     func makeHistoryStore() async -> HistoryStore?
+    /// F-18/F-20: стереть ВСЕ локальные данные хранилища на этом устройстве: все записи Keychain (ключ хранилища, секреты всех кейсов,
+    /// счётчики попыток, PIN под принуждением, политика стирания, заголовки общих кейсов, журналы смены ключа), снимок сессии,
+    /// кэш кейсов и историю чатов. На сервере ничего не удаляется: кейсы открываются ключом, файлом ключа или 12 словами.
+    /// Названия кейсов при этом теряются (заголовок запечатан ключом устройства): после восстановления по словам имя будет временным.
+    func eraseAllLocalData() async
     /// Выход: стирает снимок сессии и кэш кейсов; историю чата — только при `wipeChats`.
     func clearLocalPersistence(wipeChats: Bool) async
     /// true — сейчас работает приманка («под принуждением»): настоящие данные, резервные копии, напоминания и общие кейсы недоступны.
     var isDecoy: Bool { get async }
     /// Открыть кейс секретом из приглашения общего кейса. НЕ считается попыткой подбора (счётчик/стирание не затрагиваются).
     func unlockSharedCase(id: String, secret: Data) async throws
+    /// Участник общего кейса: сохранить СВОЙ локальный заголовок (имя/иконка из приглашения) и открыть кейс секретом.
+    /// Заголовок владельца участник прочитать не может (он запечатан ключом устройства владельца). P0 в Docs/CRYPTO.md.
+    func adoptSharedCase(id: String, secret: Data, header: CaseHeader) async throws
+    /// Участник вышел или потерял доступ: удалить локальный заголовок общего кейса.
+    func forgetSharedCase(id: String) async
+    /// Участник: владелец сменил ключ кейса (P1). Сохраняет новый секрет и обновляет локальный keyCheck. Кейс сам НЕ открывается
+    /// (Face ID не обходится); если он уже открыт, ключ в памяти заменяется. Возвращает false, если секрет тот же (ничего не изменилось).
+    /// Попыткой подбора не считается. Бросает, если кейс не общий на этом устройстве.
+    func updateSharedCaseKey(id: String, secret: Data) async throws -> Bool
+
+    // MARK: Смена ключа кейса (P1, Docs/CRYPTO_P1_DESIGN.md)
+    /// Только владелец. Фазы `files` и `header`: все файлы (и корзина) перешифровываются новым ключом под новыми id, старые удаляются
+    /// вместе с версиями, заголовок и 12 слов обновляются. Можно вызывать повторно после сбоя: продолжит по журналу в Keychain.
+    /// Возвращает новый секрет для рассылки участникам. Ключ в Keychain заменится только в `finishKeyRotation`.
+    func rotateCaseKey(caseID: String) async throws -> KeyRotationHandoff
+    /// Фаза `commit`: вызывать после того, как оставшимся участникам разосланы новые обёртки.
+    func finishKeyRotation(caseID: String) async throws
+    /// Есть незавершённая смена ключа (журнал в Keychain).
+    func hasPendingKeyRotation(caseID: String) async -> Bool
+}
+
+/// Результат `rotateCaseKey`: то, что нужно показать владельцу и разослать участникам.
+struct KeyRotationHandoff: Equatable, Sendable {
+    var newSecret: Data
+    var recoveryWords: [String]
+    var keyString: String
+}
+
+extension VaultRepository {
+    func updateSharedCaseKey(id: String, secret: Data) async throws -> Bool { throw VaultError.server("Недоступно") }
+    func rotateCaseKey(caseID: String) async throws -> KeyRotationHandoff { throw VaultError.server("Недоступно") }
+    func finishKeyRotation(caseID: String) async throws { throw VaultError.server("Недоступно") }
+    func hasPendingKeyRotation(caseID: String) async -> Bool { false }
 }
 
 extension VaultRepository {
     var isDecoy: Bool { get async { false } }
+    func adoptSharedCase(id: String, secret: Data, header: CaseHeader) async throws { try await unlockSharedCase(id: id, secret: secret) }
+    func forgetSharedCase(id: String) async {}
     func unlockSharedCase(id: String, secret: Data) async throws { try await unlockCase(id: id, method: .keyString(KeyFormat.format(secret))) }
     func addFile(caseID: String, name: String, kind: FileKind, data: Data, note: String?,
                  progress: @escaping @Sendable (UploadProgress) -> Void) async throws -> VaultFile {
@@ -123,4 +165,5 @@ extension VaultRepository {
     func resumeOfflineSession(_ snapshot: AccountSnapshot) async -> AccountDTO? { nil }
     func makeHistoryStore() async -> HistoryStore? { nil }
     func clearLocalPersistence(wipeChats: Bool) async {}
+    func eraseAllLocalData() async {}
 }

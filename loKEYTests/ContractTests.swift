@@ -42,7 +42,7 @@ final class ContractTests: XCTestCase {
     func testGroupDTO() throws { try roundTrip(GroupDTO.self, "GroupDTO") }
     func testGroupEnvelopeDTO() throws { try roundTrip(GroupEnvelopeDTO.self, "GroupEnvelopeDTO") }
     func testSecurityEventDTO() throws { try roundTrip(SecurityEventDTO.self, "SecurityEventDTO") }
-    func testContractVersion() { XCTAssertEqual(LKContract.version, "1.3.0") }
+    func testContractVersion() { XCTAssertEqual(LKContract.version, "1.4.0") }
 
     func testSessionValues() throws {
         let s = try LKCoding.decoder.decode(SessionDTO.self, from: try fixture("SessionDTO"))

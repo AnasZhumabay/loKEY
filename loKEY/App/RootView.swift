@@ -4,13 +4,15 @@ import UIKit
 struct RootView: View {
     @Environment(AppStore.self) private var store
     @State private var router = Router()
+    /// Заставка при холодном запуске: держится до готовности приложения и раскрывается порталом.
+    @State private var splash = true
 
     var body: some View {
         ZStack {
             Group {
             switch store.phase {
             case .launching:
-                ZStack { GlowBackground(); AnimatedBrandMark().frame(width: 130) }
+                GlowBackground()
             case .onboarding:
                 OnboardingView()
             case .signedOut:
@@ -21,6 +23,10 @@ struct RootView: View {
             }
             // Смена языка пересобирает экраны; router живёт выше, поэтому вкладка и навигация сохраняются.
             .id(store.language)
+            if splash {
+                LaunchSplash(ready: store.phase != .launching) { splash = false }
+                    .zIndex(10)
+            }
         }
         .environment(\.locale, store.language.locale ?? Locale.autoupdatingCurrent)
         .environment(router)
@@ -28,13 +34,15 @@ struct RootView: View {
             if let t = store.toast {
                 ToastView(text: t.text, isError: t.isError)
                     .padding(.top, 8)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .scale(scale: 0.7, anchor: .top)).combined(with: .opacity),
+                                            removal: .move(edge: .top).combined(with: .opacity)))
             }
         }
-        .animation(.easeOut(duration: 0.25), value: store.toast)
+        .animation(.spring(response: 0.42, dampingFraction: 0.62), value: store.toast)
         .animation(.easeOut(duration: 0.3), value: store.phase)
-        .preferredColorScheme(.dark)
-        .task { await store.bootstrap() }
+        .preferredColorScheme(store.appearance.scheme)
+        .modifier(AppTextSizeModifier(size: store.textSize))
+        .task { store.applyAppearance(); await store.bootstrap() }
         .onReceive(NotificationCenter.default.publisher(for: .lkDeviceShake)) { _ in
             guard store.phase == .signedIn, store.shakeToLock, !store.unlockedCases.isEmpty else { return }
             Task {
@@ -51,6 +59,7 @@ struct MainShell: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Namespace private var zoomNS
+    @State private var delightLab = false
 
     var body: some View {
         @Bindable var router = router
@@ -82,6 +91,14 @@ struct MainShell: View {
                 case .addContact: AddContactView()
                 case .safety(let id): SafetyNumberView(contactID: id)
                 case .inbox: InboxView()
+                case .accountCenter: AccountCenterView()
+                case .archive: ArchiveView()
+                case .blocked: BlockedView()
+                case .accessibility: AccessibilitySettingsView()
+                case .appearance: AppearanceView()
+                case .help: HelpView()
+                case .privacyCenter: PrivacyCenterView()
+                case .about: AboutView()
                 }
             }
         }
@@ -89,7 +106,10 @@ struct MainShell: View {
         .environment(\.lkZoomNS, zoomNS)
         .animation(.easeOut(duration: 0.22), value: router.tab)
         .fullScreenCover(item: $router.cover) { cover in
-            switch cover { case .newCase: NewCaseFlowView() }
+            switch cover {
+            case .newCase: NewCaseFlowView()
+            case .recap: RecapView()
+            }
         }
         .sheet(item: $router.sheet) { sheet in
             switch sheet {
@@ -101,7 +121,30 @@ struct MainShell: View {
         }
         .simultaneousGesture(TapGesture().onEnded { store.noteActivity() })
         #if DEBUG
+        .fullScreenCover(isPresented: $delightLab) { DelightLabView() }
         // Только для автотестов: сразу открыть кейс по имени (аргумент запуска -lokeyOpenCase "Имя").
+        // -lokeyTab settings|favorites|journal и -lokeyRoute accountCenter|chats|help|privacyCenter|about|accessibility|archive|blocked
+        .task {
+            let a = ProcessInfo.processInfo.arguments
+            func arg(_ k: String) -> String? { a.firstIndex(of: k).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
+            if let t = arg("-lokeyTab"), let tab = AppTab(rawValue: t) { router.tab = tab }
+            if let d = arg("-lokeyLockAllAfter"), let sec = Double(d) {
+                try? await Task.sleep(for: .seconds(sec))
+                await store.lockAll()
+            }
+            if a.contains("-lokeyDelightLab") { try? await Task.sleep(for: .seconds(1)); delightLab = true }
+            if a.contains("-lokeyRecap") {
+                for _ in 0..<60 where store.phase != .signedIn { try? await Task.sleep(for: .milliseconds(250)) }
+                try? await Task.sleep(for: .seconds(1.2))
+                router.cover = .recap
+            }
+            if let r = arg("-lokeyRoute") {
+                let map: [String: Route] = ["accountCenter": .accountCenter, "chats": .chats, "help": .help, "privacyCenter": .privacyCenter,
+                                            "about": .about, "accessibility": .accessibility, "appearance": .appearance, "archive": .archive, "blocked": .blocked,
+                                            "sessions": .sessions, "plans": .plans, "trash": .trash]
+                if let route = map[r] { try? await Task.sleep(for: .seconds(1.5)); router.push(route) }
+            }
+        }
         .task {
             let a = ProcessInfo.processInfo.arguments
             guard let i = a.firstIndex(of: "-lokeyOpenCase"), i + 1 < a.count else { return }
@@ -118,6 +161,7 @@ struct MainShell: View {
 struct FloatingTabBar: View {
     @Environment(Router.self) private var router
     @Namespace private var pillNS
+    @State private var bumps: [AppTab: Int] = [:]
 
     var body: some View {
         HStack(spacing: 0) {
@@ -144,11 +188,12 @@ struct FloatingTabBar: View {
         let on = router.tab == t
         return Button {
             withAnimation(LKMotion.snappy) { router.tab = t }
+            bumps[t, default: 0] += 1
         } label: {
             VStack(spacing: 3) {
                 Image(systemName: on && t == .favorites ? "star.fill" : icon).font(.system(size: 21, weight: .medium))
-                    .symbolEffect(.bounce, value: on)
                     .scaleEffect(on ? 1.12 : 1)
+                    .modifier(TabIconBump(tab: t, trigger: bumps[t] ?? 0))
                 Text(title).font(.lk(10, on ? .bold : .semibold))
             }
             .foregroundStyle(on ? Color.lkAccent : Color.lkMuted)
@@ -174,5 +219,13 @@ extension UINavigationController: UIGestureRecognizerDelegate {
     }
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         viewControllers.count > 1
+    }
+}
+
+/// Размер текста из «Специальных возможностей»: «Как в iOS» не трогает системный Dynamic Type.
+private struct AppTextSizeModifier: ViewModifier {
+    let size: AppTextSize
+    func body(content: Content) -> some View {
+        if let t = size.dynamicType { content.dynamicTypeSize(t) } else { content }
     }
 }

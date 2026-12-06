@@ -16,7 +16,7 @@ final class BackupTests: XCTestCase {
     private var tmp: URL!
     private var api: FakeBackupAPI!
     private var svc: BackupServiceImpl!
-    private let pass = "correct horse battery 42"
+    private let pass = "дом лес река мост свет ветер огонь камень птица ключ"
 
     override func setUp() async throws {
         let services = MockBackend.makeServices(latency: 0...0)

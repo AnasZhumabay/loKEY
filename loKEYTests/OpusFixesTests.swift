@@ -109,7 +109,7 @@ final class OpusFixesTests: XCTestCase {
                                     cloud: LocalFolderBackupStore(directory: tmp.appendingPathComponent("cloud")), local: local,
                                     kdfRounds: 1000, defaults: UserDefaults(suiteName: "op-\(UUID().uuidString)") ?? .standard)
         _ = try await r.createCase(name: "X", icon: .document, level: .standard)
-        _ = try await svc.createBackup(destination: .localFile, passphrase: "correct horse battery 42") { _ in }
+        _ = try await svc.createBackup(destination: .localFile, passphrase: "дом лес река мост свет ветер огонь камень птица ключ") { _ in }
         let real = await svc.listBackups()
         XCTAssertEqual(real.count, 1)
         let last = await svc.lastBackupDate
@@ -121,7 +121,7 @@ final class OpusFixesTests: XCTestCase {
         XCTAssertTrue(list.isEmpty)
         let lastD = await svc.lastBackupDate
         XCTAssertNil(lastD)
-        do { _ = try await svc.createBackup(destination: .localFile, passphrase: "correct horse battery 42") { _ in }; XCTFail() }
+        do { _ = try await svc.createBackup(destination: .localFile, passphrase: "дом лес река мост свет ветер огонь камень птица ключ") { _ in }; XCTFail() }
         catch { XCTAssertEqual(error as? BackupError, .unavailable) }
         do { try await svc.delete(real[0]); XCTFail() } catch { XCTAssertEqual(error as? BackupError, .unavailable) }
         // настоящая копия не тронута

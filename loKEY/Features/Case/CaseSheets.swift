@@ -17,7 +17,6 @@ struct SheetFrame<Content: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.lkBg)
         .foregroundStyle(Color.lkText)
-        .preferredColorScheme(.dark)
     }
 }
 
@@ -101,7 +100,7 @@ struct NoteSheet: View {
                     .scrollContentBackground(.hidden)
                     .padding(10).frame(minHeight: 160)
                     .background(Color.lkCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.1), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.lkInk.opacity(0.1), lineWidth: 1))
             }
             Button("Сохранить в кейс") {
                 let name = title.trimmingCharacters(in: .whitespacesAndNewlines)

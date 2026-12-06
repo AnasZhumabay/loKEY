@@ -180,7 +180,7 @@ StoreKit на клиенте пока не подключён: `PlansView.buy` �
 
 ### DTO (JSON snake_case, даты `...Z`, Data = base64)
 - `SharedRole`: `owner|editor|viewer`; `SharedMemberStatus`: `invited|active|revoked`.
-- `CaseMemberDTO{user_id, display_name, role, status, joined_at?}`; `CaseInviteDTO{id, case_id, case_name_ciphertext?, from_user_id, created_at}`.
+- `CaseMemberDTO{user_id, display_name, role, status, joined_at?}`; `CaseInviteDTO{id, case_id, case_name_ciphertext?, from_user_id, created_at}`. **1.4.0 (добавление):** `POST /v1/cases/{id}/invites` принимает необязательное `case_name_ciphertext` (base64) и клиент его заполняет: формат и тестовый вектор в `Docs/_shared_case_format.md`.
 - `BackupInfoDTO{id, created_at, size_bytes, sha256, device_name, app_version, format_version}`.
 - `GroupDTO{id, name_ciphertext, member_ids, created_at}`; `GroupEnvelopeDTO{id, group_id, sender_id, sent_at, ciphertext, recipient_ids}`.
 - `SecurityEventKind`: `caseWiped|duressUnlock|tooManyAttempts|backupCreated|backupRestored`; `SecurityEventDTO{kind, case_id?, at, device_name?}`.

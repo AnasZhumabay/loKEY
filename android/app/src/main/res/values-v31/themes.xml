@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.LoKey" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@drawable/ic_launcher_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!-- Системная заставка в цветах loKEY: дальше бесшовно продолжается наша LaunchSplash -->
+        <item name="android:windowSplashScreenBackground">#0E1115</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+    </style>
+</resources>
