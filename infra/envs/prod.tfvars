@@ -26,7 +26,7 @@ enable_backups  = true
 enable_firebase = true
 
 github_repository   = "AnasZhumabay/loKEY"
-enable_uptime_check = false # включить после первого деплоя API
+enable_uptime_check = true # API выложен 06.12.2026
 
 devops_members = []
 viewer_members = []
