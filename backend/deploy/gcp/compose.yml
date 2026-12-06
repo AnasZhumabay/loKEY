@@ -1,0 +1,71 @@
+# Стек на VM в GCP (staging и prod). Ставится и обновляется только CI (.github/workflows/api.yml):
+# файл копируется в /opt/lokey, туда же deploy.sh пишет .env из Secret Manager.
+# Веб-клиент живёт на Firebase Hosting, поэтому Caddy здесь отдаёт только API.
+name: lokey
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: lokey
+      POSTGRES_DB: lokey
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lokey -d lokey"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    image: ${API_IMAGE:?set API_IMAGE}
+    environment:
+      LOKEY_ENV: prod
+      LOKEY_SECRET_KEY: ${LOKEY_SECRET_KEY:?set LOKEY_SECRET_KEY}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_HOST: db
+      LOKEY_CORS_ORIGINS: ${LOKEY_CORS_ORIGINS:-https://app.lo-key.org}
+      # Доверять X-Forwarded-For только от Caddy из этой сети (см. Docs/RELEASE_DEPLOY.md, п. 3).
+      FORWARDED_ALLOW_IPS: 172.30.77.0/24
+    volumes:
+      # Каталог на диске VM: попадает в ежедневные снапшоты и переживает пересоздание контейнера.
+      - /data/blobs:/data/blobs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      LOKEY_DOMAIN: ${LOKEY_DOMAIN:?set LOKEY_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+    restart: unless-stopped
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.77.0/24
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

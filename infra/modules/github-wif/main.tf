@@ -44,6 +44,8 @@ resource "google_project_iam_member" "deployer" {
     "roles/iap.tunnelResourceAccessor",
     "roles/compute.osAdminLogin",
     "roles/compute.viewer",
+    # gcloud и firebase-tools вызывают API от имени проекта.
+    "roles/serviceusage.serviceUsageConsumer",
   ], var.extra_roles))
 
   project = var.project_id

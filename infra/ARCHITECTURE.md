@@ -129,3 +129,16 @@ infra/
 | Контейнеры приложения, cron бэкапа | `deploy.yml` и `docker-compose.prod.yml` на этапе деплоя |
 | Лог-алерты на 5xx и ошибку бэкапа | после первого деплоя, когда известен формат логов |
 | Защита ветки, Dependabot, CodeQL | настройки GitHub, отдельно |
+
+## CI/CD (GitHub Actions)
+
+| Workflow | Когда | Что делает |
+| --- | --- | --- |
+| `backend-ci.yml` | PR с изменениями в `backend/` | ruff, pytest на PostgreSQL 16 |
+| `api.yml` | push в `main` с изменениями в `backend/`, или вручную | тесты → образ `api:sha-<commit>` в реестр → staging → prod; ручной запуск с `tag` = откат |
+| `_deploy-vm.yml` | вызывается из `api.yml` | IAP SSH на VM, копирует `backend/deploy/gcp/`, `deploy.sh` пишет `.env` из Secret Manager и делает `docker compose up --wait`, затем проверка `/health/ready` |
+| `web.yml` | PR и push в `main` с изменениями в `web/` | тесты и сборка; из `main` выкладка на Firebase Hosting |
+
+Вход в GCP только через Workload Identity Federation (`github-deployer@` в каждом проекте), ключей нет. Prod ждёт подтверждения, если у GitHub-окружения `production` включены Required reviewers.
+
+На VM в `/opt/lokey`: `compose.yml` (db, api, caddy), `Caddyfile` (только API), `deploy.sh`, `.env` (0600, из Secret Manager), `deployed-images.log`. Файлы пользователей в `/data/blobs` на диске VM, база в томе `lokey_pgdata`; оба попадают в ежедневные снапшоты.
