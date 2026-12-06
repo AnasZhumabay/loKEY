@@ -1,0 +1,4 @@
+# После первого apply: cp backend.hcl.example backend.hcl, раскомментировать
+# backend "gcs" {} в versions.tf и выполнить terraform init -migrate-state -backend-config=backend.hcl
+bucket = "lo-key-ops-516005-tfstate"
+prefix = "bootstrap"
